@@ -1839,6 +1839,7 @@ static void create_crashing_effects(
 						object_cause_damage(&damage_data, vehicle_index, NONE, NONE, NONE, NULL);
 					}
 
+					HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_vehicle_crash(long, real_point3d const *, real_vector3d const *, real); /* port: a Halo 3 vehicle's collision plays its own material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_vehicle_crash(vehicle_index, &mass_points[mass_point_index].position, &mass_points[mass_point_index].ground_plane.n, speed); })
 					if (definition->crash_sound.index!=NONE)
 					{
 						sound_scale = PIN(scale, 0.0f, 1.0f);
@@ -2491,10 +2492,9 @@ static boolean vehicle_mass_points_fit(
 	return fit;
 }
 
-/* Full semantic reconstruction. January's vehicle_update is 2320 bytes; this
-body has the same padded size and 98 relocations. The remaining residual is
-instruction scheduling, branch layout, and relocation placement. Keep the
-file-static call topology intact while closing it. */
+/* The logic is checked against the retail Xbox game (0x00039450): the same,
+but for this port's own additions (the mass point check, the Halo 2 hooks)
+and the collision user stack, which only the debug statistics read. */
 
 boolean vehicle_update(
 	long vehicle_index)

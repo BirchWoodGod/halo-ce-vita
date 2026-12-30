@@ -167,6 +167,9 @@ struct control_link_match
 	char playlist[CONTROL_LINK_MATCH_TEXT_SIZE];
 	char map[CONTROL_LINK_MATCH_TEXT_SIZE];
 	char game_type[CONTROL_LINK_MATCH_TEXT_SIZE];
+	/* (newer sites) the players' starting weapons over the game type's:
+	"br" the battle rifle start (Halo 2, Halo 3); "" the game type's own */
+	char loadout[CONTROL_LINK_MATCH_TEXT_SIZE];
 	int teams;
 	int minimum_players;
 	/* (newer sites) the bots the server adds to the match's people, a match

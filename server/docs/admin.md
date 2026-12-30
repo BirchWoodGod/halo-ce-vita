@@ -48,7 +48,7 @@ the duration.
 | `sv_ops` | The OPs in `ops.txt`, and who is signed in. |
 | `sv_team <player> <red\|blue>` | In a team game, moves the player to that team: their unit dies as nobody's kill (no death, suicide or penalty is counted) and they respawn on the new team, as changing teams from the pause menu does, whatever `team_change` says. Never the last player of a team (that would end the game). A Chupathingy player is told an admin moved them. In the audit file. |
 | `sv_kick <player> [reason]` | Drops the player, and every other player on their machine (split screen). They see "game closed" and may join again; a Chupathingy game is told the reason first. |
-| `sv_ban <player> [duration] [reason]` | Drops the player and keeps their machine out: for ever, or for a while (`30m`, `2h`, `7d`, `1w`, `1d12h`; a bare number is minutes). Every player in the game is told. bans.txt's reason says by whom, how long and why. |
+| `sv_ban <player> [duration] [reason]` | Drops the player and keeps their machine out: for ever, for a while (`30m`, `2h`, `7d`, `1w`, `1d12h`; a bare number is minutes), or for a number of games (`3g`: the next three this server plays, counted as each ends; again on the same machine adds to what's left; not with `sv_ban_shared`). Every player in the game is told. bans.txt's reason says by whom, how long and why. |
 | `sv_ban_shared <player> [duration] [reason]` | Bans as `sv_ban` does, and in the shared bans file, so every server reading it keeps the machine out ([moderation.md](moderation.md#one-ban-list-for-all-your-servers)). Admins and up. |
 | `sv_unban <ban>` | Takes a ban out, by its number in `sv_banlist`. A shared bans file's ban (G and its digits) is lifted on every server reading the file. |
 | `sv_banlist` | The bans: number, when, hardware id, how long is left, the players' names and why. Never their addresses. |
@@ -124,6 +124,10 @@ the file names no one's address. A line you write by hand with a plain
 address (`ip=203.0.113.7`) still bans it. `cheaters.txt` keeps addresses
 the same way. A ban for a while
 has `until=` (seconds since 1970, UTC) and is ignored once that has passed.
+A ban for a number of games has `games=` (the games left) and `games_after=`
+(when it was made: a game that started before then doesn't count). The
+server counts it down as each game ends and takes the line out at 0, so
+the count survives a restart. `sv_banlist` shows "3 games".
 
 The file is read on every join, so editing it by hand takes effect at once,
 without a restart: delete a line to lift a ban, or add `#` before it.

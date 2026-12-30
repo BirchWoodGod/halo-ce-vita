@@ -25,6 +25,7 @@ last):
 | `arch` | `x64`, `x86`, `arm64` or `arm` |
 | `build` | the build's version (`0.7.1b`) |
 | `capabilities` | the capabilities it offers, 8 hexadecimal digits; two bits are set here alone: 12 (`ping`), by a host that answers pings before joining, and 18 (`host_cheats`), by a host with `network.host_cheats` on |
+| `delta_only` | `1` while a dedicated server takes Delta machines only (its `delta_only`, HOST_RULES's 0x20 in [peer.md](peer.md#host-rules)); left out otherwise. A site that knows it labels the game "Delta only" |
 | `machines` | while hosting with Delta: the game's machines by platform, `pc_linux:2,xbox:1,legacy:1` (`legacy`: a machine without Delta; `unknown`: a Delta machine that does not share its platform; a dedicated server leaves itself out). Counts only, never a player |
 
 Compatibility both ways: a site from before these fields ignores them (it
