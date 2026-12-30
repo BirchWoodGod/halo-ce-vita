@@ -83,10 +83,14 @@ Optional and outbound: the server dials the site; no port is opened.
    and sends the public key and the secret over HTTPS (the site's
    certificate checked): `POST /v1/control/link/start` `{"public_key",
    "secret", "name", "version"}` answers `{"code", "expires", "token"}`.
-2. The owner signs in on the site and enters the code at `/servers/link`
+2. The owner signs in on the site and enters the code at Add a server
+   (`https://chupathingy.org/account/servers/add?code=<code>`, the page the
+   server prints; another network's server prints `<site>/servers/link`)
    (good 10 minutes, once). The server asks `POST /v1/control/link/status`
-   `{"token"}` every 3 s until `{"state": "linked", "server_id", "owner"}`,
-   and keeps `delta_link.key` (0600).
+   `{"token"}` every 5 s until `{"state": "linked", "server_id", "owner"}`,
+   and keeps `delta_link.key` (0600). On a 429 (too many requests from the
+   address) the server waits as long as `Retry-After` says (60 s if it says
+   none, 600 s at most) before its next link check or poll, and logs it once.
 3. Then every few seconds, `POST /v1/control/poll`, signed:
    `{"server_id", "time", "nonce", "payload", "signature"}`, the signature
    Ed25519 over `"delta control request v1\n" + path + "\n" + server_id +

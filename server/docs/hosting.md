@@ -263,7 +263,7 @@ the map from any browser, and give people roles.
    With Docker, run `docker attach` on the container first, and leave with
    Ctrl+P then Ctrl+Q.
 3. Open the link, or go to
-   [Add a server](https://stats.chupathingy.org/servers/link) and enter the
+   [Add a server](https://chupathingy.org/account/servers/add) and enter the
    code. The code works once, for 30 minutes.
 4. Check the server's name and add it.
 

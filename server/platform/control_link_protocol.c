@@ -13,6 +13,7 @@ Delta Control's link to the Chupathingy site as bytes (control_link_protocol.h).
 #include "mbedtls/sha256.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- JSON */
@@ -1828,8 +1829,43 @@ static void json_string_or_null(const char *text, char *out, size_t size)
 		snprintf(out, size, "null");
 }
 
+int control_link_page(const char *site, const char *code, char *out, size_t size)
+{
+	int length;
+
+	if (!site)
+		site = "";
+	if (control_link_donate_url_matches(site, "chupathingy.org") ||
+		control_link_donate_url_matches(site, "halo.milenko.org"))
+	{
+		length = code && code[0] ? snprintf(out, size, "https://chupathingy.org/account/servers/add?code=%s", code) :
+			snprintf(out, size, "https://chupathingy.org/account/servers/add");
+	}
+	else
+	{
+		length = code && code[0] ? snprintf(out, size, "%s/servers/link?code=%s", site, code) :
+			snprintf(out, size, "%s/servers/link", site);
+	}
+	return length < 0 || (size_t)length >= size ? -1 : length;
+}
+
+int control_link_busy_seconds(int status, const char *error)
+{
+	const char *at;
+	long seconds;
+
+	if (status != 429)
+		return 0;
+	at = error ? strstr(error, "Retry-After: ") : NULL;
+	seconds = at ? strtol(at + 13, NULL, 10) : 0;
+	if (seconds <= 0)
+		return CONTROL_LINK_BUSY_SECONDS;
+	return seconds > CONTROL_LINK_BUSY_MOST ? CONTROL_LINK_BUSY_MOST : (int)seconds;
+}
+
 int control_link_status_json(const struct control_link_status *status, char *out, size_t size)
 {
+	char page_url[600], page[1600];
 	char site[1600], server_id[6 * CONTROL_LINK_SERVER_ID_SIZE + 8], owner[6 * CONTROL_LINK_HANDLE_SIZE + 8],
 		code[6 * CONTROL_LINK_CODE_SIZE + 8], problem[1000], badge_tier[64], badge_label[6 * 32 + 8];
 	int length;
@@ -1841,11 +1877,17 @@ int control_link_status_json(const struct control_link_status *status, char *out
 	json_string_or_null(status->problem, problem, sizeof(problem));
 	json_string_or_null(status->badge_tier, badge_tier, sizeof(badge_tier));
 	json_string_or_null(status->badge_label, badge_label, sizeof(badge_label));
-	length = snprintf(out, size, "{\"state\": \"%s\", \"enabled\": %s, \"site\": %s, \"server_id\": %s, "
-		"\"owner\": %s, \"code\": %s, \"heard_seconds_ago\": %lld, \"role_cap\": \"%s\", \"problem\": %s, "
+	/* (the page to open, the code in it: only while there is a code) */
+	if (status->code && status->code[0] &&
+		control_link_page(status->site, status->code, page_url, sizeof(page_url)) > 0)
+		json_string_or_null(page_url, page, sizeof(page));
+	else
+		snprintf(page, sizeof(page), "null");
+	length = snprintf(out, size, "{\"state\": \"%s\", \"enabled\": %s, \"site\": %s, \"page\": %s, "
+		"\"server_id\": %s, \"owner\": %s, \"code\": %s, \"heard_seconds_ago\": %lld, \"role_cap\": \"%s\", \"problem\": %s, "
 		"\"roles\": {\"state\": \"%s\", \"accounts\": %d, \"version\": %llu, \"expire_hours\": %d}, "
 		"\"badge\": {\"state\": \"%s\", \"tier\": %s, \"label\": %s, \"expires\": %llu}}", status->state,
-		status->enabled ? "true" : "false", site, server_id, owner, code, status->heard_seconds_ago, status->role_cap,
+		status->enabled ? "true" : "false", site, page, server_id, owner, code, status->heard_seconds_ago, status->role_cap,
 		problem, status->roles_state, status->role_accounts, status->roles_version, status->roles_hours,
 		status->badge_state ? status->badge_state : "off", badge_tier, badge_label, status->badge_expires);
 	return length < 0 || (size_t)length >= size ? -1 : length;
