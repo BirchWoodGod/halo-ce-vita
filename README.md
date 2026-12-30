@@ -40,7 +40,7 @@ screen at the start, **CHOOSE A GAME**, picks one.
 
 | Game | What is in the beta | From which of your files |
 | --- | --- | --- |
-| Halo: Combat Evolved | the campaign and multiplayer, split screen and co-op with paired controllers | the Xbox disc's maps, read on the Vita |
+| Halo: Combat Evolved | the campaign and multiplayer, split screen and co-op with paired controllers; multiplayer with up to 15 bots (run in the emulator only so far) | the Xbox disc's maps, read on the Vita |
 | Halo 2 | multiplayer maps with up to 4 bots; campaign levels start and play, less tested | Xbox files, made into Vita levels on your PC |
 | Halo 3 | multiplayer maps with up to 4 bots; slow (see [Known problems](#known-problems)) | Xbox 360 files, made into Vita levels on your PC |
 
@@ -347,6 +347,13 @@ Honest and current for the beta. Numbers are from a PS Vita 2000.
 - No Custom Edition or Halo PC maps: the first start says so when a disc
   image or a folder has them.
 - Each checkpoint stops the picture for about a second.
+- Bots (BOTS in the split screen lobby, 0 to 15; their skill, teams,
+  vehicles, routes and playlist in the Guide's Settings, Game) have been
+  played only in the emulator. Their speed on a Vita is not measured yet: 15
+  on a large map may not hold 30 frames a second, and the most offered may
+  come down.
+- Games you host online take bots only with BOTS IN PUBLIC GAMES on (off
+  at first). Halo CE Vita filled such games with bots by itself.
 
 **All three**
 - Online play through Delta (Online Games, Link Profile, friends, parties)
