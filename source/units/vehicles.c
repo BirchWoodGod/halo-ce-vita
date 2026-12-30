@@ -2492,10 +2492,9 @@ static boolean vehicle_mass_points_fit(
 	return fit;
 }
 
-/* Full semantic reconstruction. January's vehicle_update is 2320 bytes; this
-body has the same padded size and 98 relocations. The remaining residual is
-instruction scheduling, branch layout, and relocation placement. Keep the
-file-static call topology intact while closing it. */
+/* The logic is checked against the retail Xbox game (0x00039450): the same,
+but for this port's own additions (the mass point check, the Halo 2 hooks)
+and the collision user stack, which only the debug statistics read. */
 
 boolean vehicle_update(
 	long vehicle_index)
