@@ -5478,6 +5478,8 @@ char const *h2_hud_word(char const *id)
 
 /* ---------- the motion sensor's samples */
 
+extern unsigned long halo_scenario_generation;
+
 /* Halo 2 samples its motion sensor every tick: each tick its list of the
 players' units is made again and a new sample taken of every listed object
 that shows (its place, its moving test), so a blip moves each tick. Its list
@@ -5575,6 +5577,9 @@ boolean h2_hud_motion_sensor_every_tick(long game_time)
 	}
 	else
 		h2_sensor_list.countdown--;
+	if (getenv("HALO_H2_SENSOR_LOG"))
+		platform_log("h2 sensor: tick %ld sample; other units listed %ld (next list in %ld ticks)", game_time,
+			(long)h2_sensor_list.count, (long)h2_sensor_list.countdown);
 	return TRUE;
 }
 
