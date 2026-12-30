@@ -195,6 +195,9 @@ typedef char motion_sensor_globals_size_assert[
 /* port: a Halo 2 level's sensor reaches as far as Halo 2's HUD globals say
 (h2_hud.c), not this engine's */
 HALO2(int h2_hud_motion_sensor(real *range, real *minimum_speed); int h2_hud_motion_sensor_moving(long unit_index, real_vector3d const *velocity, boolean *moving);)
+/* port: a Halo 2 level's sensor samples every tick, its list of units without a player each half second, and a
+still unit firing its left-hand weapon shows (h2_hud.c) */
+HALO2(boolean h2_hud_motion_sensor_every_tick(long game_time); boolean h2_hud_motion_sensor_listed(long object_index); boolean h2_hud_motion_sensor_offhand_fire(long object_index);)
 HALO2(static real motion_sensor_h2_range(void) { real range = hud_globals->defaults.motion_sensor_range; h2_hud_motion_sensor(&range, NULL); return range; })
 #define MOTION_SENSOR_RANGE() HALO2_ELSE(motion_sensor_h2_range(), hud_globals->defaults.motion_sensor_range)
 
@@ -315,7 +318,7 @@ static void motion_sensor_update(
 			MOTION_SENSOR_HISTORY_COUNT);
 	motion_sensor_globals->active_sensor_index = active_sensor_index;
 
-	if ((current_time % MOTION_SENSOR_UPDATE_PERIOD) && current_time)
+	if ((current_time % MOTION_SENSOR_UPDATE_PERIOD) && current_time HALO2(&& !h2_hud_motion_sensor_every_tick(current_time)))
 	{
 		short previous_sensor_index =
 			(short)((active_sensor_index + MOTION_SENSOR_HISTORY_COUNT - 1) %
@@ -396,7 +399,7 @@ static void motion_sensor_update(
 		while (object_iterator_next(&iter) && !done)
 		{
 			if (should_track_object(iter.index) &&
-				should_draw_object(iter.index))
+				should_draw_object(iter.index) HALO2(&& h2_hud_motion_sensor_listed(iter.index)))
 			{
 				real_point3d center;
 				real object_radius;
@@ -1052,7 +1055,7 @@ static boolean should_draw_object(
 			unit->unit.control_flags,
 			_unit_control_weapon_primary_trigger_bit) ||
 			(unit->unit.grenade_throw_state != _unit_grenade_throw_idle &&
-				unit->unit.grenade_throw_state != _unit_grenade_throw_ending))
+				unit->unit.grenade_throw_state != _unit_grenade_throw_ending) HALO2(|| h2_hud_motion_sensor_offhand_fire(object_index)))
 		{
 			result = TRUE;
 		}
