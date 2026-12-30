@@ -3029,6 +3029,25 @@ static real spec_dual_factor(long weapon_index, long owner_index)
 	return 0.0f;
 }
 
+/* (h2_recoil.c h2_spread_update) the weight of a weapon's dual wield spread rates against its single ones: its dual
+factor, or with Halo 2's "uses dual wield spread" (weapon flag bit 27) 1 whenever it is one of two in hand.
+Halo 2: kirklandsig/halo2-decompiled weapons/weapons.cpp:3683-3688 weapon_tick @0xfdfb0 */
+real h2_spec_dual_blend(long weapon_index)
+{
+	struct h2_weapon_fields const *fields;
+	long owner_index;
+
+	if (!spec_dual_on() || !weapon_try_and_get(weapon_index))
+		return 0.0f;
+	owner_index = weapon_get(weapon_index)->object.parent_object_index;
+	if (owner_index == NONE)
+		return 0.0f;
+	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
+	if (fields && TEST_FLAG(fields->h2_flags, 27))
+		return dual_wield_left_weapon(owner_index) != NONE ? 1.0f : 0.0f;
+	return spec_dual_factor(weapon_index, owner_index);
+}
+
 real h2_spec_dual_error(long weapon_index, long owner_index, real fraction, real lower, real upper, real error)
 {
 	real factor = spec_dual_factor(weapon_index, owner_index);
