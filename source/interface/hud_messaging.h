@@ -100,6 +100,10 @@ at most 63 with ustrncpy, so a longer message would have no terminator */
 void hud_print_message(
 	short local_player_index,
 	wchar_t const *message);
+/* port: a bystander's kill feed line, only when the HUD has a free line */
+void hud_print_kill_feed_message(
+	short local_player_index,
+	wchar_t const *message);
 void hud_add_item_message(
 	short local_player_index,
 	long item_definition_index,

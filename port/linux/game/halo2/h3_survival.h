@@ -71,22 +71,61 @@ struct h3_survival_state
 	long lives;             /* (-1: no limit) */
 	long score;
 	float multiplier;       /* (the set's) */
+	float bonus_multiplier; /* (the bonus round's: survival_mode_bonus_multiplier_set) */
 	long waves_begun;
 	long deaths;
-	long over_ticks;        /* (ticks since the game was over, 0 not over) */
 	long bonus_target;
 	/* (the bonus round's clock, as the scripts' chud_bonus_round_* set it: its ticks when stopped, the tick it
 	started at - NONE stopped -, shown; the score when it started) */
 	long bonus_timer_ticks, bonus_timer_since;
 	boolean bonus_timer_shown;
 	long bonus_score_start;      /* (the bonus round's points for its lives, as the scripts set it: chud_bonus_round_set_target_score) */
+	short wave_squad;            /* (the wave's squad type, the game variant's: the survival globals' list; NONE none) */
 };
 
 struct h3_survival_state const *h3_survival_state(void);
 short h3_survival_wave_kind(void);
 
-/* (h3_campaign.c) points for a kill, the set's multiplier applied */
+/* Halo 3's primary skulls on now, bit n skull n (iron, black eye, tough luck, catch, fog, famine, thunderstorm, tilt,
+mythic): the game variant's for the set, the round and the bonus round, else the ones the scripts turned on */
+unsigned short h3_survival_skulls(void);
+
+/* Halo 3's primary skulls, by their bit */
+enum
+{
+	_h3_skull_iron,
+	_h3_skull_black_eye,
+	_h3_skull_tough_luck,
+	_h3_skull_catch,
+	_h3_skull_fog,
+	_h3_skull_famine,
+	_h3_skull_thunderstorm,
+	_h3_skull_tilt,
+	_h3_skull_mythic
+};
+
+/* whether a game of Firefight has Halo 3's primary skull `skull` on now */
+boolean h3_survival_skull_on(short skull);
+
+/* (actions.c, actor_perception.c) whether a game of Firefight has Tough Luck on */
+boolean h3_survival_tough_luck(void);
+
+/* (mcc_skulls.c) whether a game of Firefight has on the Halo 3 skull that is the engine's MCC skull `skull` (enum mcc_skull) */
+boolean h3_survival_mcc_skull(short skull);
+
+/* (h3_campaign.c) points for a kill, the score's scale applied (h3_survival_score_scale) */
 void h3_survival_award(long points);
+
+/* (h3_hud.c, as it reads the map's HUD for Firefight) the map's campaign metagame scale: the difficulty's and the skulls'
+multipliers */
+struct h3_cache;
+void h3_survival_metagame_read(struct h3_cache *cache);
+
+/* what a kill's points are multiplied by now (the HUD's multiplier) */
+float h3_survival_score_scale(void);
+
+/* the skulls on's score bonus (the HUD's skull multiplier) */
+float h3_survival_skull_bonus(void);
 
 /* (h3_campaign.c) the scripts' survival_mode_event_new: the event's name - "survival_new_wave" -, shown on the HUD */
 void h3_survival_event(char const *name);
@@ -102,7 +141,14 @@ void h3_survival_kills_update(void);
 /* (main.c: the solo player's death, its wait over) FALSE: no game of Firefight is on - the engine's own revert. TRUE: handled
 here - a life taken and the player made again at a start, or none left and he stays dead */
 boolean h3_survival_death(void);
-void h3_survival_over_update(void);
 long h3_survival_bonus_ticks_left(void);
+
+/* (h3_campaign.c, ai_place_wave) whether the wave squad type the scripts give lists the squad template template_tag (a tag
+index): the survival globals' list. FALSE: the type is not in it, or names no templates */
+boolean h3_survival_type_lists_template(short type, long template_tag);
+char const *h3_survival_type_name(short type);
+/* its templates' count, and template j's tag (NONE none) with the most and fewest squads of it a wave places */
+long h3_survival_type_templates(short type);
+long h3_survival_type_template(short type, long j, short *most, short *fewest);
 
 #endif /* __H3_SURVIVAL_H */

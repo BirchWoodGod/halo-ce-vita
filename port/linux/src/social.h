@@ -247,6 +247,9 @@ struct social_friend
 	("custom", "friends"; "" not said: a site or a copy from before) */
 	char activity[SOCIAL_PRESENCE_KEY_SIZE];
 	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
+	/* their voice chat is on (Halo 2's friend record's voice flag), as
+	their copy says it: 0 not said, as a site or a copy from before */
+	int voice;
 };
 
 /* a friend request to this player */
@@ -436,6 +439,9 @@ struct social_recent
 	int requested;
 	/* verified in a game this run (not from the site) */
 	int here;
+	/* their Halo 2 look as appearance sync keeps it (8 numbers: colors,
+	emblem, flags, model), "" not said (a site from before) */
+	char halo2_look[48];
 };
 
 /* this run's verified players, newest first */
@@ -915,6 +921,18 @@ enum
 	SOCIAL_MATCH_JOIN_TIME = 30000,
 };
 
+/* one profile on two machines (POST /v1/social/seat {}: which machine of
+the profile may search and be in a party; a site without it, or Halo 1's
+copy, which doesn't ask: unknown) */
+enum
+{
+	SOCIAL_SEAT_UNKNOWN = 0,
+	SOCIAL_SEAT_HERE,
+	SOCIAL_SEAT_FREE,
+	SOCIAL_SEAT_ELSEWHERE,
+	SOCIAL_SEAT_PLATFORM_SIZE = 24,
+};
+
 /* the state the site says */
 enum
 {
@@ -938,6 +956,15 @@ struct social_match_playlist
 	/* the map sets one of which a player needs to play it (none: anyone) */
 	int need_count;
 	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
+	/* (Halo 2's hopper rules: 0 each when the site leaves them out) this
+	copy's player's level in it, 1 to 50 as shown (0 none yet: browser.c
+	fills it from the ratings service, GET /v2/ratings/players/<account>,
+	never /v1/match); the access level (0 to 7) a player needs to see and
+	search it ("required_level"), and whether it is listed to everyone
+	anyway ("always_listed") */
+	int level;
+	int required_level;
+	int always_listed;
 };
 
 struct social_match
@@ -958,12 +985,21 @@ struct social_match
 	char match[SOCIAL_MATCH_ID_SIZE];
 	char map[SOCIAL_MATCH_NAME_SIZE];
 	char game_type[SOCIAL_MATCH_NAME_SIZE];
+	/* the starting weapons over the game type's ("br": the battle rifle start; "" its own) */
+	char loadout[SOCIAL_MATCH_NAME_SIZE];
 	/* 0 red, 1 blue, -1 none */
 	int team;
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char ticket[SOCIAL_MATCH_TICKET_SIZE];
 	long long expires;
 	int poll_seconds;
+	/* (kept by browser.c from its own ask, not from /v1/match) the
+	profile's seat, whether the profile is busy (searching, in a match or
+	a party: on the other machine when the seat is elsewhere), and the
+	other machine's platform */
+	int seat;
+	int seat_busy;
+	char seat_platform[SOCIAL_SEAT_PLATFORM_SIZE];
 };
 
 /* the playlist of that ID in match, or NULL */

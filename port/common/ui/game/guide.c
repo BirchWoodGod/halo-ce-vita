@@ -114,6 +114,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "bink/bink_playback.h"
 #include "../../../linux/src/about.h"
 #include "../../../linux/src/browser.h"
+#include "../../../linux/src/halo2_files.h"
 #include "halo_map_families.h"
 #include "../../../linux/src/delta_peer.h"
 #include "../../../linux/src/clan_emblem.h"
@@ -3209,6 +3210,10 @@ static void match_has_refresh(void)
 	on one of them needs "h2packs") */
 	if (browser_files_map_packs(title_current()) && strlen(has) + 8 < sizeof(has))
 		strcat(has, ",h2packs");
+	/* (and Halo 3's cross-set mark with its files: this copy plays across
+	sets where the game lets it, halo2_files.h) */
+	if (title_current() == TITLE_HALO3 && browser_files_set(TITLE_HALO3) && strlen(has) + 9 < sizeof(has))
+		strcat(has, "," HALO3_FILES_SET_CROSS);
 	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
 	browser_match_set_has(has);
 }
@@ -3777,6 +3782,11 @@ boolean guide_match_found(char *map, int map_size, char *game_type, int game_typ
 	return found;
 }
 
+boolean guide_match_battle_rifles(void)
+{
+	return match_state() == SOCIAL_MATCH_FOUND && !strcmp(guide.match.loadout, "br");
+}
+
 boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party)
 {
 	struct social_match_playlist const *playlist;
@@ -3788,6 +3798,24 @@ boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *ma
 	*minimum = playlist->minimum;
 	*maximum = playlist->maximum;
 	*largest_party = playlist->largest_party;
+	return TRUE;
+}
+
+boolean guide_match_elsewhere(void)
+{
+	return guide.match_known && guide.match.seat == SOCIAL_SEAT_ELSEWHERE && guide.match.seat_busy;
+}
+
+boolean guide_match_playlist_levels(short index, int *level, int *required_level, boolean *always_listed)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide_match_playlist_count())
+		return FALSE;
+	playlist = &guide.match.playlists[index];
+	*level = playlist->level;
+	*required_level = playlist->required_level;
+	*always_listed = playlist->always_listed != 0;
 	return TRUE;
 }
 

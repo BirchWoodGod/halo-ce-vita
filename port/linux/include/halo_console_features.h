@@ -35,10 +35,10 @@ HALO_CONSOLE_MATCH_LIGHT_LIMITS
 	dynamic lights with 13 or more players (or 9 or more with two or more
 	vehicles), no flashlight beams with 5 or more players or 4 or more
 	vehicles, decided at the match's start (port/linux/game/
-	match_light_limits.h, game_engine_build_lighting). Drawing only: the
-	flashlight's toggle, battery and effect run as on every other machine
-	in the game. For a GPU of the original Xbox's size: the desktop builds
-	draw every light
+	match_light_limits.h, game_engine_build_lighting). The dynamic lights
+	are a drawing choice only; the flashlight rule itself (the flashlight
+	off) plays on every build, as retail. For a GPU of the original Xbox's
+	size: the desktop builds draw every dynamic light
 HALO_CONSOLE_WIDGET_POOL_SIZE
 	the menus' widget memory, in bytes, for a console that shows only the
 	Xbox's menus: the desktop's 256 KB is for the PC menus' screens

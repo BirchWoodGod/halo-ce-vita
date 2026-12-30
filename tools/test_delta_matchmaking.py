@@ -118,3 +118,23 @@ def test_matchmaking_text_is_public_safe():
         text = read(path)
         for word in ("/Volumes", "NVMe", "puma", "owner", "Claude", "127.0.0.1"):
             assert word not in text, (path.name, word)
+
+
+def test_halo3_says_it_plays_across_sets():
+    # (a Halo 3 copy and a Halo 3 pool server say the cross-set mark beside their files, 0.9.3b on: the site
+    # mixes sets only between those that say it, and gives such a match only to a server that says it)
+    files = read(ROOT / "port" / "linux" / "src" / "halo2_files.h")
+    assert '#define HALO3_FILES_SET_CROSS "h3cross"' in files
+    guide = read(ROOT / "port" / "common" / "ui" / "game" / "guide.c")
+    refresh = guide[guide.index("static void match_has_refresh(void)"):]
+    refresh = refresh[:refresh.index("\n}\n")]
+    mark = refresh.index('"," HALO3_FILES_SET_CROSS')
+    assert refresh.index("browser_files_set(title_current())") < mark
+    assert "title_current() == TITLE_HALO3 && browser_files_set(TITLE_HALO3)" in refresh
+    server = read(ROOT / "port" / "common" / "server" / "host" / "server_matchmaking.c")
+    status = server[server.index("long server_matchmaking_status_json("):]
+    status = status[:status.index("\n}\n")]
+    assert 'if (id && !strcmp(id, "halo3"))' in status
+    assert '\\"has\\": [\\"%s\\", \\"" HALO3_FILES_SET_CROSS "\\"]' in status
+    # (only with its files said: the site falls back to the files when it says none)
+    assert status.index('\\"files\\": \\"%s\\"') < status.index("HALO3_FILES_SET_CROSS")

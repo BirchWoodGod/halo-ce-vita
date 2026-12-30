@@ -84,6 +84,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #include "../../../linux/host/command_line.h"
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_conduct.h"
+#include "../../../linux/host/server_votes.h"
 #ifdef HALO_SERVER
 #include "../../../linux/host/combat_log.h"
 #include "../../../linux/host/server_combat.h"
@@ -104,6 +105,7 @@ unsigned long system_milliseconds(void);
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
 void chat_host_set_cooldown(int seconds);
+void chat_host_set_cooldown_grows(int grows);
 void chat_host_set_legacy(int legacy);
 void chat_host_set_welcome(char const *text);
 void chat_host_set_opence_welcome(int on, char const *text);
@@ -112,6 +114,7 @@ void chat_host_set_welcome_everyone(int everyone);
 void chat_host_set_announcer(int on);
 /* (network_distributed.c's) */
 void network_distributed_set_shield_look_allowed(boolean allowed);
+void network_distributed_set_kill_feed_allowed(boolean allowed);
 #endif
 /* (team changes', port/linux/game/team_change.h: 0 off, 1 balanced, 2 allow) */
 void team_change_host_set(int policy, int margin);
@@ -135,6 +138,9 @@ boolean server_shared_bans_set(char const *path);
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
+/* (network_distributed.c's: a game played, the bans for a number of games
+counted down) */
+void network_distributed_bans_game_ended(unsigned long started);
 /* (parties kept on one team, port/linux/game/party_teams.h) */
 void party_teams_host_set(boolean keep);
 
@@ -148,6 +154,7 @@ enum
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "halo_port_features.h"
 #if HALO_MPBOTS
@@ -284,6 +291,9 @@ static struct
 	long score;
 	unsigned long empty_time;
 	unsigned long start_time;
+	/* when the game being played started (Unix seconds): the bans for a
+	number of games made before it count it (sv_ban <player> 3g) */
+	unsigned long game_started;
 	/* (a test's: its games start with nobody in them, HALO_DEDICATED_TEST_EMPTY_GAMES) */
 	boolean test_empty_games;
 
@@ -759,6 +769,9 @@ static void initialize(
 		if (cooldown > SERVER_SETTINGS_MAXIMUM_CHAT_COOLDOWN)
 			cooldown = SERVER_SETTINGS_MAXIMUM_CHAT_COOLDOWN;
 		chat_host_set_cooldown((int)cooldown);
+		/* (pauses that grow with repeat spam: off unless set) */
+		chat_host_set_cooldown_grows(setting_flag("HALO_DEDICATED_CHAT_COOLDOWN_GROWS", &settings,
+			SERVER_SETTING_CHAT_COOLDOWN_GROWS, FALSE));
 		if ((!welcome || !welcome[0]) && settings.set[SERVER_SETTING_WELCOME])
 			welcome = settings.welcome;
 		/* (a donated server's welcome is its network's line alone:
@@ -820,6 +833,14 @@ static void initialize(
 		network_distributed_set_shield_look_allowed(allowed);
 		if (allowed)
 			error(_error_silent, "dedicated: players may draw the Enhanced shield look");
+	}
+	/* the kill feed: each player's own choice unless set off */
+	{
+		boolean allowed = setting_flag("HALO_DEDICATED_KILL_FEED", &settings, SERVER_SETTING_KILL_FEED, TRUE);
+
+		network_distributed_set_kill_feed_allowed(allowed);
+		if (!allowed)
+			error(_error_silent, "dedicated: the kill feed is off for every player");
 	}
 	/* players changing teams during a game: off (the Xbox's) unless set;
 	the environment's as a word or a number */
@@ -1073,6 +1094,36 @@ static void initialize(
 				server_conduct_afk_minutes());
 		}
 	}
+#ifdef HALO_SERVER
+	/* the chat votes (server_votes.h): each kind off unless set */
+	{
+		int kinds = 0;
+
+		if (setting_flag("HALO_DEDICATED_VOTE_KICK", &settings, SERVER_SETTING_VOTE_KICK, FALSE))
+			kinds |= SERVER_VOTES_KICK;
+		if (setting_flag("HALO_DEDICATED_VOTE_SHUFFLE", &settings, SERVER_SETTING_VOTE_SHUFFLE, FALSE))
+			kinds |= SERVER_VOTES_SHUFFLE;
+		if (setting_flag("HALO_DEDICATED_VOTE_END_GAME", &settings, SERVER_SETTING_VOTE_END_GAME, FALSE))
+			kinds |= SERVER_VOTES_END_GAME;
+		server_votes_set_kinds(kinds);
+		server_votes_set_seconds((int)setting_number("HALO_DEDICATED_VOTE_SECONDS", &settings,
+			SERVER_SETTING_VOTE_SECONDS, server_votes_seconds()));
+		server_votes_set_percent((int)setting_number("HALO_DEDICATED_VOTE_PERCENT", &settings,
+			SERVER_SETTING_VOTE_PERCENT, server_votes_percent()));
+		server_votes_set_minimum_players((int)setting_number("HALO_DEDICATED_VOTE_MINIMUM_PLAYERS", &settings,
+			SERVER_SETTING_VOTE_MINIMUM_PLAYERS, server_votes_minimum_players()));
+		server_votes_set_cooldown((int)setting_number("HALO_DEDICATED_VOTE_COOLDOWN", &settings,
+			SERVER_SETTING_VOTE_COOLDOWN, server_votes_cooldown()));
+		server_votes_set_kick_ban_minutes((int)setting_number("HALO_DEDICATED_VOTE_KICK_BAN_MINUTES", &settings,
+			SERVER_SETTING_VOTE_KICK_BAN_MINUTES, server_votes_kick_ban_minutes()));
+		if (kinds)
+		{
+			error(_error_silent, "dedicated: chat votes on:%s%s%s, %d seconds, %d%% passes", (kinds & SERVER_VOTES_KICK) ?
+				" kick" : "", (kinds & SERVER_VOTES_SHUFFLE) ? " shuffle" : "", (kinds & SERVER_VOTES_END_GAME) ?
+				" end game" : "", server_votes_seconds(), server_votes_percent());
+		}
+	}
+#endif
 	/* Chupathingy maps' blacklist, before the first map is chosen: a map on
 	it is skipped (server_map_playable). The one kept from the last run is
 	read back at once; a fresh one is fetched in the background, waited for
@@ -1690,6 +1741,7 @@ void dedicated_server_update(
 			dedicated.entry_hosted = FALSE;
 			dedicated.skipped_in_a_row = 0;
 			dedicated.skipped_all_rounds = 0;
+			dedicated.game_started = (unsigned long)time(NULL);
 			dedicated.score_time = now;
 			dedicated.score = 0;
 			dedicated.empty_time = 0;
@@ -1742,6 +1794,12 @@ void dedicated_server_update(
 		/* (the host's A on the carnage report: the server has no one to press
 		it; at once when a command wanted the next game) */
 		dedicated.end_requested = FALSE;
+		/* (a game played: the bans for a number of games count it) */
+		if (dedicated.last_state != DEDICATED_SERVER_STATE_POSTGAME && dedicated.game_started)
+		{
+			network_distributed_bans_game_ended(dedicated.game_started);
+			dedicated.game_started = 0;
+		}
 		if (dedicated.postgame_skipped)
 		{
 			dedicated.postgame_skipped = FALSE;
