@@ -1,0 +1,60 @@
+name: Warthog Vita Setup
+
+# Warthog Vita Setup, the PS Vita's PC tool (configure.py --vita-setup-tool: SET UP YOUR VITA, the maker and the sender,
+# never a game), built for Windows (x64) and macOS from this branch, by hand (gh workflow run vita-setup-tool.yml --ref
+# <branch>). Each build is the game's CI build (tools/ci_build.py <platform> release) with CI_VITA_SETUP_TOOL=1; its
+# folder - the program, its libraries, LICENSE.txt and THIRD-PARTY-NOTICES.txt - is uploaded to the run as it is. No game
+# files are read or uploaded.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows64:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_VITA_SETUP_TOOL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-toolchain
+      - name: Release
+        run: python tools/ci_build.py windows64 release
+      - name: The tool's folder
+        run: |
+          d=dist/chupathingyce-windows64-release
+          mv "$d/chupathingy.exe" "$d/warthog-vita-setup.exe"
+          ls -la "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warthog-vita-setup-windows64
+          path: dist/chupathingyce-windows64-release
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      CI_VITA_SETUP_TOOL: "1"
+    steps:
+      - name: Install the toolchain
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: brew install ninja ccache
+      - uses: actions/checkout@v4
+      - name: Release
+        run: python3 tools/ci_build.py macos release
+      # (tarred, so that the application keeps its links and modes)
+      - name: The tool's folder
+        run: tar -C dist -cf warthog-vita-setup-macos.tar chupathingyce-macos-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warthog-vita-setup-macos
+          path: warthog-vita-setup-macos.tar

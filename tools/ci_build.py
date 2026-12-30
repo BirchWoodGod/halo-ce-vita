@@ -146,6 +146,10 @@ def main() -> int:
     # mode, which stays off until the player picks it: configure.py --halo2)
     if args.platform in ("macos", "linux64", "windows64", "android64") or args.halo2:
         configure.append("--halo2")
+    # (CI_VITA_SETUP_TOOL=1: Warthog Vita Setup, the PS Vita's PC tool, in place of the game: configure.py
+    # --vita-setup-tool; .github/workflows/vita-setup-tool.yml)
+    if os.environ.get("CI_VITA_SETUP_TOOL") == "1" and args.platform in ("macos", "linux64", "windows64"):
+        configure.append("--vita-setup-tool")
     if args.window_rebase:
         if args.platform != "windows":
             parser.error("--window-rebase builds the 32-bit Windows build only")
