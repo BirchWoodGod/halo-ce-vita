@@ -21,3 +21,5 @@ line: H2_LEVEL_BUILDER_VERSION = 332 + 5000 + 100 * 1,   /* (332: a two_alpha_en
 # (main 2cb71f8ab's Android wording in sc_secret.c's comment, the console's file-only note kept in it)
 line: else only the sign-in file (readable by the player alone): Android, and a
 line: console, whose build defines SC_SECRET_FILE_ONLY. The token is
+# (the maker's copy plays a local game, no game port: Milenko's Mac with 5150 taken, 12-30)
+line: snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=host:%s:slayer", level);
