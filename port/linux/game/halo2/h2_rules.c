@@ -3144,3 +3144,19 @@ long h2_rules_vehicle_driver_assist(long killer_player_index, short dead_team_in
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer_player_index), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_get(driver)->unit.player_index));
 	return unit_get(driver)->unit.player_index;
 }
+
+/* (units.c unit_can_enter_seat) whether an enemy aboard leaves an empty
+seat free to take: in Halo 2 multiplayer it does. Halo 2 refuses an ordinary
+seat because an enemy rides the vehicle only outside multiplayer, so a player
+may jump into the empty gunner or passenger seat of an enemy's Warthog; an
+occupied seat and the boarding seats' own rules are as before. This engine
+refused it (a Halo CE rule), which a Halo 2 player never met.
+Halo 2: kirklandsig/halo2-decompiled characters/unit_object_type.cpp:5248
+vehicle_seat_can_take_unit @0xc92c0 ("enemy_aboard &&
+g_current_game->game_mode != _game_mode_multiplayer"); unchanged in the title
+updates (TU1 @0xc9280, TU2 @0xc9560, TU3 @0xca620) */
+boolean h2_rules_enemy_seat_free(
+	void)
+{
+	return h2_rules_level() && game_engine_running();
+}
