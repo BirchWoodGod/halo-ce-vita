@@ -34,8 +34,11 @@ Here:
 The duel (HALO_NETWORK_TEST_DUEL=<distance in world units>, every machine
 of a loopback match, tools/h2_loopback_match.py): player 0 shoots player 1.
 - The host stands player 1 that far from player 0, in sight, whenever they
-  are more than 3 world units off it or out of sight, and logs each
-  machine's host evidence counts every 5 seconds.
+  are more than 3 world units off it or out of sight three seconds running
+  (player 0 first at HALO_NETWORK_TEST_DUEL_SPOT="x y z", when given), gives
+  player 0 the weapon HALO_NETWORK_TEST_DUEL_WEAPON names (its other weapons
+  taken away, a new one when it is nearly empty), and logs each machine's
+  host evidence counts every 5 seconds.
 - Player 0's machine (HALO_NETWORK_TEST_DUEL_ROLE=shoot) turns to the
   center of player 1 as it has him each tick, and pulls the trigger every
   HALO_NETWORK_TEST_DUEL_FIRE_TICKS (18) while he is in sight and within
@@ -159,6 +162,8 @@ static struct
 	long last_tick;
 	long last_check;
 	long unseen;
+	boolean has_spot;
+	real_point3d spot;
 	long weapon_definition;
 	char weapon[64];
 	unsigned long seed;
@@ -226,6 +231,14 @@ static void duel_stage(
 {
 	struct object_datum *shooter = object_get(shooter_unit);
 	short attempt;
+
+	/* (HALO_NETWORK_TEST_DUEL_SPOT="x y z": player 0 stood there first, the
+	same place every time) */
+	if (duel.has_spot && distance3d(&shooter->object.position, &duel.spot) > 1.0f)
+	{
+		object_set_position(shooter_unit, &duel.spot, NULL, NULL);
+		platform_log("network test: duel: player 0 stood at the spot (host tick %ld)", (long)game_time_get());
+	}
 
 	for (attempt = 0; attempt < 72; attempt++)
 	{
@@ -360,6 +373,14 @@ void h3_hitreg_test_update(
 		duel.last_fire = duel.last_evidence = duel.last_tick = duel.last_check = duel.weapon_definition = NONE;
 		snprintf(duel.weapon, sizeof(duel.weapon), "%s", getenv("HALO_NETWORK_TEST_DUEL_WEAPON") ? getenv("HALO_NETWORK_TEST_DUEL_WEAPON") : "");
 		duel.seed = 12345;
+		{
+			char const *spot = getenv("HALO_NETWORK_TEST_DUEL_SPOT");
+			float x, y, z;
+
+			duel.has_spot = spot && sscanf(spot, "%f %f %f", &x, &y, &z) == 3;
+			if (duel.has_spot)
+				duel.spot.x = x, duel.spot.y = y, duel.spot.z = z;
+		}
 		if (duel.distance > 0.0f)
 			platform_log("network test: duel at %.1f wu, role %d, a pull every %ld ticks, weapon '%s'", (double)duel.distance,
 				duel.role, duel.fire_ticks, duel.weapon);
