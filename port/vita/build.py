@@ -337,6 +337,10 @@ CE_MAPS_FEATURES = [
     # (the Xbox's button icons for such a map's HUD messages would be read
     # from ui.map whole and inflated, 46 MB: left out)
     "-DHALO_CONSOLE_CE_NO_XBOX_BUTTON_ICONS",
+    # (the host's side of map sharing keeps 2.3 MB of buffers whether
+    # network.map_share is on or not: left out until hosting map downloads
+    # is the Vita's; a Vita host sends no map to a joiner who lacks it)
+    "-DHALO_CONSOLE_NO_MAP_SHARE_HOST",
 ]
 # (and the Vita's units for it, in game/: compiled with the switch only)
 CE_MAPS_UNITS = ("vita_ce_maps.c", "vita_ce_tags.c", "vita_ce_bitmaps.c")
