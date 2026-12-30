@@ -30,6 +30,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
+#include "units/vehicles.h"
+#include "units/vehicle_definitions.h"
 #include "../../../../linux/game/content_bytes.h"
 
 #include <stdio.h>
@@ -44,9 +46,34 @@ following camera (following_camera.c, as a vehicle's third-person seats
 use), on the camera tracks of Stubbs's own unit tag (its "loose" track
 first: Sigmmma's reclaimer, GPL-3.0, stubbs/defs/unit.py), which
 stubbs_mode.c copies to where Halo has them. Only a living unit on foot:
-in a seat the seat's own camera is Halo's choice, and a dead one gets
-Halo's death camera. director_desired_perspective asks this for drawing and
-for aiming alike (director_camera_deterministic), so both agree. */
+a dead one gets Halo's death camera. director_desired_perspective asks
+this for drawing and for aiming alike (director_camera_deterministic), so
+both agree.
+
+In a vehicle's seat too: Halo follows a seat from behind only when the
+seat has its third-person camera flag, and the sod-o-mobile's driver seat
+(a30, b10, b30) has not, so Stubbs drove it from inside its hull. The
+retail game's code reads a seat's driver and gunner flags where Halo's
+does, but nowhere its third-person camera flags: in it a seat is seen as
+the game is, from behind, on the seat's own camera
+track (Halo's following camera already takes a driver seat's). So a seat
+with a track is followed, Halo's perspective for it kept. */
+
+static boolean stubbs_player_seat_followed(
+	struct unit_datum *unit)
+{
+	struct unit_datum *vehicle = vehicle_try_and_get(unit->object.parent_object_index);
+	struct unit_seat const *seat;
+
+	if (!vehicle || unit->unit.parent_seat_index == NONE)
+		return FALSE;
+	seat = TAG_BLOCK_GET_ELEMENT(&vehicle_definition_get(vehicle->definition_index)->unit.seats,
+		unit->unit.parent_seat_index, struct unit_seat);
+	/* (the following camera's own choice of the seat's camera, so the
+	track it follows on is the seat's: following_camera.c) */
+	return seat && (seat->flags & (FLAG(_unit_seat_invisible_bit) | FLAG(_unit_seat_driver_bit) |
+		FLAG(_unit_seat_third_person_camera_bit))) && seat->camera.unit_camera_tracks.count > 0;
+}
 
 boolean stubbs_player_camera_following(
 	long unit_index,
@@ -58,11 +85,10 @@ boolean stubbs_player_camera_following(
 	if (unit_index == NONE)
 		return FALSE;
 	unit = unit_try_and_get(unit_index);
-	if (!unit || unit->object.parent_object_index != NONE ||
-		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
-	{
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		return FALSE;
-	}
+	if (unit->object.parent_object_index != NONE)
+		return stubbs_player_seat_followed(unit);
 	/* (the camera needs a track: a unit without one keeps Halo's first
 	person, since the globals' default track is cleared in Stubbs's maps) */
 	definition = unit_definition_get(unit->definition_index);

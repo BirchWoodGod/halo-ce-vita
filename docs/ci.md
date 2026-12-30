@@ -2,15 +2,17 @@
 
 | Workflow | When | What |
 |---|---|---|
-| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up. Beside it, outside `ci-ok`: the 64-bit Windows release build (`windows64`, Halo 2 mode and LTO), whose link alone catches a symbol two units define on Windows |
+| PR (`pr.yml`) | a pull request that is ready for review, on each push (a draft gets none; marking it ready starts it) | one check: does it build (the 32-bit Linux release build, no tests). `ci-ok` sums it up |
 | Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 64-bit (and 32-bit, built for the tests only, not released), the Steam Deck's own build (a test build: [steamdeck.md](steamdeck.md)), Windows 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
-| iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
+| iOS (`ios.yml`) | by hand on any branch | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
-| Console gates (`console-gates.yml`) | a pull request that changes what the consoles build (`source/`, `port/common/`, `port/linux/`, `port/console/`, `port/include/`, `port/third_party/`, the build lists), and by hand | the Wii U built here, and the original Xbox and Xbox 360 built in their own repositories with the pull request's head as their game. Not part of `ci-ok`: [Console gates](#console-gates) |
-| Compile flags (`compile-flags.yml`) | a pull request that changes the build tools (macOS and Windows), a push to `main`, and by hand | holds every unit's compile flags against `tools/compile_flags/` |
+| Console gates (`console-gates.yml`) | by hand on any branch | the Wii U build, and the Original Xbox and Xbox 360 builds through their own repositories |
+| Compile flags (`compile-flags.yml`) | by hand on any branch | holds every unit's compile flags against `tools/compile_flags/` |
 | Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader (a bounded run) |
 | Server image (`server-image.yml`) | when a release is published, and by hand | pushes the server's container image |
 | board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a pull request's areas (`.github/labeler.yml`) when it is opened or reopened (not on later pushes) |
+
+**Where CI runs:** only where something is packaged: the nightly and the release Builds run every platform and the tests. A pull request gets one build check, nothing more. Everything else runs by hand when a change needs it (`gh workflow run <workflow> --ref <branch>`).
 
 ## Pull requests
 
@@ -24,6 +26,10 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 ### Compile flags
 
 Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, for every system when a push to main does (so a baseline two pull requests left stale fails on main, not on the next unrelated pull request), and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
+
+### Android parity
+
+`tools/test_android_parity.py` (in the Linux tests) holds the Android app against the desktop builds: a unit or a `-DHALO_*` switch in the Linux, Mac or Windows baselines of `tools/compile_flags/` that Android's lacks, a desktop-only setting in `port_config.c`, or a new `#if` on `HALO_ANDROID` in the shared code fails until it is in the app, or listed with its reason in `tools/android_parity.txt` or `tools/android_gates_reviewed.txt`. [docs/android-parity.md](android-parity.md) is the list for people.
 
 ### Console gates
 
@@ -46,7 +52,7 @@ A nightly, test build or release is built by its own Build run of that exact com
 
 ## Which tests run
 
-Only tests that have caught a real break run in CI, and the server start checks in the server jobs. The tests (`.github/actions/linux-tests`) run against the 32-bit Linux build, on every pull request and in every Build:
+Only tests that have caught a real break run in CI, and the server start checks in the server jobs. The tests (`.github/actions/linux-tests`) run against the 32-bit Linux build, on every pull request that is ready for review and in every Build:
 
 - `tools/test_console_gates.py`: the console builds calling only what they have;
 - `tools/test_linux_port.py`: the network version guard and the platform layer's build checks;

@@ -2111,7 +2111,8 @@ static void h3e_deployed_update(void)
 
 The host's word on the level's equipment, to its clients. Entries of 44 bytes, little endian, each whole by itself
 (a message is any number of them, in any order; one of a kind not known is passed over):
-	0	kind: 1 what a player carries, 2 a pickup, 3 a deployed object (4: a device group of a multiplayer level, below)
+	0	kind: 1 what a player carries, 2 a pickup, 3 a deployed object (4: a device group of a multiplayer level, below;
+		5: a spike's or a firebomb's detonation, h3_grenades.c)
 	1	which: the player (its index among the game's players), the pickup's or the deployed object's slot
 	2	flags: bit 0 there (a player carries it, the pickup lies there, the object is deployed); a pickup's
 		bit 1: one a player dropped; a deployed object's bit 1: at rest, bit 2 (not there): it ended in its
@@ -2133,7 +2134,14 @@ keeps the last of each and makes its own match (h3e_net_client_apply).
 The message also carries the device groups a multiplayer level's switches set (h3_campaign_devices.inc: Orbital's base
 doors), in messages of their own, whether or not the level has equipment: kind 4, byte 1 the group, byte 2's bit 0
 whether a switch has set it this game, its value a float at 8. Reliably when one changes, all of them unreliably once
-a second, and to a machine that has loaded. */
+a second, and to a machine that has loaded. A campaign level's text its scripts raised (titles, the objective line,
+objectives, navigation points: kinds 6 and 7, h3_campaign_text.c) goes the same way, in the same messages, and so does
+each sound call its scripts play (kind 8, h3_campaign.c), reliably once as it plays, and a campaign level's machines'
+positions and named objects' states (kinds 9 and 10, h3_campaign_devices.inc) and the looping sounds its scripts keep
+playing (kind 11, h3_campaign.c) and the items it has out of the map (kind 12, h3_campaign.c).
+
+A Halo 3 spike's or firebomb's detonation (kind 5: h3_grenades.c says its layout) goes in a message of its own, reliably
+to every client as the grenade goes off, whether or not the level has equipment. */
 
 enum
 {
@@ -2141,7 +2149,24 @@ enum
 	H3E_NET_PICKUP = 2,
 	H3E_NET_DEPLOYED = 3,
 	H3E_NET_DEVICE_GROUP = 4,
+	H3E_NET_DETONATION = 5,         /* (h3_grenades.c's) */
+	H3E_NET_TEXT_STATE = 6,         /* (h3_campaign_text.c's) */
+	H3E_NET_TEXT_NAV_POINT = 7,
+	H3E_NET_SOUND_CALL = 8,         /* (h3_campaign.c's) */
+	H3E_NET_MACHINES = 9,           /* (h3_campaign_devices.inc's) */
+	H3E_NET_OBJECT_STATES = 10,
+	H3E_NET_LOOP = 11,              /* (h3_campaign.c's: the scripts' looping sounds) */
+	H3E_NET_PARKED = 12,            /* (h3_campaign.c's: the items out of the map) */
 	H3E_NET_DEVICE_GROUPS = 64,     /* (the groups looked at) */
+	H3E_NET_TEXT_ENTRIES = 17,      /* (then the campaign text's: its state and 16 navigation points) */
+	H3E_NET_DEVICES_ENTRIES = 32,   /* (then a campaign level's machines and named objects) */
+	H3E_NET_LOOP_ENTRIES = 16,      /* (then the scripts' looping sounds) */
+	H3E_NET_LOOP_FIRST = H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES + H3E_NET_DEVICES_ENTRIES,
+	H3E_NET_PARKED_ENTRIES = 64,    /* (then the items out of the map) */
+	H3E_NET_PARKED_FIRST = H3E_NET_LOOP_FIRST + H3E_NET_LOOP_ENTRIES,
+	H3E_NET_SOUND_ENTRIES = 16,     /* (then the scripts' sound calls, h3_campaign.c's: told once, never again) */
+	H3E_NET_SOUND_FIRST = H3E_NET_PARKED_FIRST + H3E_NET_PARKED_ENTRIES,
+	H3E_NET_LEVEL_ENTRIES = H3E_NET_SOUND_FIRST + H3E_NET_SOUND_ENTRIES,
 	H3E_NET_DEVICE_REFRESH_TICKS = 30,
 	H3E_NET_ENTRY_SIZE = 44,
 	H3E_NET_ENTRIES = 24,           /* (a message's most: a datagram's worth) */
@@ -2385,12 +2410,45 @@ unsigned short h3_equipment_net_entry_size(void)
 	return H3E_NET_ENTRY_SIZE;
 }
 
-/* (the host) a multiplayer level's device groups: machine_index NONE - those that changed to every client, reliably,
-and all of them once a second; else all of them to that machine */
+/* (the host) entry 'which' of the level's own: a device group (0 to 63), the campaign text's, a campaign level's
+machines' and named objects', else a scripted sound call's */
+static boolean h3e_net_level_entry(int which, unsigned char *entry)
+{
+	if (which < H3E_NET_DEVICE_GROUPS)
+		return h3_campaign_net_group_entry(which, entry);
+	if (which < H3E_NET_DEVICE_GROUPS + H3E_NET_TEXT_ENTRIES)
+		return h3_campaign_text_net_entry(which - H3E_NET_DEVICE_GROUPS, entry);
+	if (which < H3E_NET_LOOP_FIRST)
+		return h3_campaign_net_devices_entry(which - H3E_NET_DEVICE_GROUPS - H3E_NET_TEXT_ENTRIES, entry);
+	if (which < H3E_NET_PARKED_FIRST)
+		return h3_campaign_net_loop_entry(which - H3E_NET_LOOP_FIRST, entry);
+	if (which < H3E_NET_SOUND_FIRST)
+		return h3_campaign_net_park_entry(which - H3E_NET_PARKED_FIRST, entry);
+	return h3_campaign_net_sound_entry(which - H3E_NET_SOUND_FIRST, entry);
+}
+
+/* (the host) a message of the level's own entries sent when full or done (count back to 0) */
+static void h3e_net_level_flush(struct h3e_net_message *message, short *count, long machine_index, boolean reliably)
+{
+	if (!*count)
+		return;
+	if (machine_index != NONE)
+		distributed_send_to_machine_reliably(machine_index, message, _distributed_message_h3_equipment, *count,
+			(word)(sizeof(message->header) + (size_t)*count * H3E_NET_ENTRY_SIZE));
+	else
+		distributed_send(message, _distributed_message_h3_equipment, *count,
+			(word)(sizeof(message->header) + (size_t)*count * H3E_NET_ENTRY_SIZE),
+			reliably ? _distributed_to_clients_reliably : _distributed_to_clients);
+	*count = 0;
+}
+
+/* (the host) a multiplayer level's device groups, a campaign level's text and its scripts' sound calls: machine_index
+NONE - those that changed to every client, reliably, and the groups and text again once a second; else the groups and
+text to that machine (a sound call is told once, as it plays) */
 static void h3e_net_device_groups(long machine_index)
 {
-	static unsigned char sent[H3E_NET_DEVICE_GROUPS][H3E_NET_ENTRY_SIZE];
-	static boolean sent_known[H3E_NET_DEVICE_GROUPS];
+	static unsigned char sent[H3E_NET_LEVEL_ENTRIES][H3E_NET_ENTRY_SIZE];
+	static boolean sent_known[H3E_NET_LEVEL_ENTRIES];
 	static long sent_tick, refresh_tick;
 	struct h3e_net_message message;
 	long now = game_time_get();
@@ -2405,40 +2463,37 @@ static void h3e_net_device_groups(long machine_index)
 		memset(sent_known, 0, sizeof(sent_known));
 	sent_tick = now;
 	refresh = machine_index == NONE && (now - refresh_tick >= H3E_NET_DEVICE_REFRESH_TICKS || now < refresh_tick);
-	for (which = 0; which < H3E_NET_DEVICE_GROUPS && count < H3E_NET_ENTRIES; which++)
+	for (which = 0; which < H3E_NET_LEVEL_ENTRIES; which++)
 	{
-		if (!h3_campaign_net_group_entry(which, message.entries[count]))
+		boolean sound = which >= H3E_NET_SOUND_FIRST;
+
+		if ((sound && machine_index != NONE) || !h3e_net_level_entry(which, message.entries[count]))
 			continue;
-		all++;
+		if (!sound)
+			all++;
 		if (machine_index == NONE && sent_known[which] && !memcmp(sent[which], message.entries[count], H3E_NET_ENTRY_SIZE))
 			continue;
 		if (machine_index == NONE)
 		{
 			memcpy(sent[which], message.entries[count], H3E_NET_ENTRY_SIZE);
 			sent_known[which] = TRUE;
-			if (h3e_log())
+			if (h3e_log() && which < H3E_NET_DEVICE_GROUPS)
 				platform_log("h3 equipment: network: tick %ld: device group %d %s at %d (to every client)", now, which,
 					(message.entries[count][2] & 1) ? "set" : "as the level starts it", (int)(message.entries[count][11] != 0));
 		}
-		count++;
+		if (++count == H3E_NET_ENTRIES)
+			h3e_net_level_flush(&message, &count, machine_index, TRUE);
 	}
-	if (count && machine_index != NONE)
-		distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h3_equipment, count,
-			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE));
-	else if (count)
-		distributed_send(&message, _distributed_message_h3_equipment, count,
-			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients_reliably);
+	h3e_net_level_flush(&message, &count, machine_index, TRUE);
 	if (!refresh || !all)
 		return;
 	refresh_tick = now;
-	for (which = 0, count = 0; which < H3E_NET_DEVICE_GROUPS && count < H3E_NET_ENTRIES; which++)
+	for (which = 0; which < H3E_NET_SOUND_FIRST; which++)
 	{
-		if (h3_campaign_net_group_entry(which, message.entries[count]))
-			count++;
+		if (h3e_net_level_entry(which, message.entries[count]) && ++count == H3E_NET_ENTRIES)
+			h3e_net_level_flush(&message, &count, NONE, FALSE);
 	}
-	if (count)
-		distributed_send(&message, _distributed_message_h3_equipment, count,
-			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients);
+	h3e_net_level_flush(&message, &count, NONE, FALSE);
 }
 
 /* (the host, network_distributed.c's tick) what changed, reliably; a dozen of the lot, unreliably, twice a second */
@@ -2523,15 +2578,41 @@ void h3_equipment_net_handle(void const *entries, short count, long machine_inde
 	unsigned char const *bytes = (unsigned char const *)entries;
 	short index;
 
-	if (machine_index != NONE || !network_game_distributed_client() || !h3e_net_on() || !h3_level_direct_loaded())
+	if (machine_index != NONE || !network_game_distributed_client() || !h3_level_direct_loaded())
 		return;
-	/* (a multiplayer level's device groups come in messages of their own) */
-	if (count > 0 && bytes[0] == H3E_NET_DEVICE_GROUP)
+	/* (a grenade's detonation: h3_grenades.c's, whatever the equipment's switch) */
+	if (count > 0 && bytes[0] == H3E_NET_DETONATION)
 	{
 		for (index = 0; index < count; index++)
 		{
-			if (bytes[(size_t)index * H3E_NET_ENTRY_SIZE] == H3E_NET_DEVICE_GROUP)
-				h3_campaign_net_group_told(bytes + (size_t)index * H3E_NET_ENTRY_SIZE);
+			if (bytes[(size_t)index * H3E_NET_ENTRY_SIZE] == H3E_NET_DETONATION)
+				h3_grenades_net_told(bytes + (size_t)index * H3E_NET_ENTRY_SIZE);
+		}
+		return;
+	}
+	if (!h3e_net_on())
+		return;
+	/* (a multiplayer level's device groups and a campaign level's text come in messages of their own) */
+	if (count > 0 && (bytes[0] == H3E_NET_DEVICE_GROUP || bytes[0] == H3E_NET_TEXT_STATE || bytes[0] == H3E_NET_TEXT_NAV_POINT ||
+		bytes[0] == H3E_NET_SOUND_CALL || bytes[0] == H3E_NET_MACHINES || bytes[0] == H3E_NET_OBJECT_STATES || bytes[0] == H3E_NET_LOOP ||
+		bytes[0] == H3E_NET_PARKED))
+	{
+		for (index = 0; index < count; index++)
+		{
+			unsigned char const *entry = bytes + (size_t)index * H3E_NET_ENTRY_SIZE;
+
+			if (entry[0] == H3E_NET_DEVICE_GROUP)
+				h3_campaign_net_group_told(entry);
+			else if (entry[0] == H3E_NET_TEXT_STATE || entry[0] == H3E_NET_TEXT_NAV_POINT)
+				h3_campaign_text_net_told(entry);
+			else if (entry[0] == H3E_NET_SOUND_CALL)
+				h3_campaign_net_sound_told(entry);
+			else if (entry[0] == H3E_NET_MACHINES || entry[0] == H3E_NET_OBJECT_STATES)
+				h3_campaign_net_devices_told(entry);
+			else if (entry[0] == H3E_NET_LOOP)
+				h3_campaign_net_loop_told(entry);
+			else if (entry[0] == H3E_NET_PARKED)
+				h3_campaign_net_park_told(entry);
 		}
 		return;
 	}
@@ -3370,14 +3451,28 @@ boolean h3_equipment_test_command(
 		platform_log("test command: equip deploy: player %d (carries %s)", player,
 			player >= 0 && player < H3E_MAXIMUM_PLAYERS && h3e.carried[player] != NONE ? h3e.kinds[h3e.carried[player]].pickup_name : "nothing");
 	}
-	/* "@equip throw <spike|firebomb> [speed]": a Halo 3 grenade thrown by the first local player (h3_grenades.c) */
+	/* "@equip throw <spike|firebomb> [speed [player]]": a Halo 3 grenade thrown by the first local player, or by the
+	game's player of that index (a host's, a dedicated server's: h3_grenades.c) */
 	else if (sscanf(command, "@equip throw %63s", name) == 1)
 	{
 		long player_index = local_player_get_player_index(0);
-		struct player_datum *p = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct player_datum *p;
 		float speed = 10.0f;
+		int which = -1;
 
-		sscanf(command, "@equip throw %*s %f", &speed);
+		sscanf(command, "@equip throw %*s %f %d", &speed, &which);
+		if (which >= 0)
+		{
+			long index;
+
+			player_index = NONE;
+			for (index = data_next_index(player_data, NONE); index != NONE && player_index == NONE; index = data_next_index(player_data, index))
+			{
+				if (DATUM_INDEX_TO_ABSOLUTE_INDEX(index) == which)
+					player_index = index;
+			}
+		}
+		p = player_index != NONE ? player_try_and_get(player_index) : NULL;
 		if (!p || p->unit_index == NONE || !h3_grenades_test_throw(p->unit_index, name, speed))
 			platform_log("test command: equip throw: no %s thrown", name);
 	}
