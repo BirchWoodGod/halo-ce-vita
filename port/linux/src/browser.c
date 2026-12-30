@@ -63,6 +63,8 @@ title with or without Delta Peer's identity) */
 #include "network_service.h"
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/delta_services.h"
+#include "delta_services/delta_config_files.h"
 #include "delta_services/delta_presence.h"
 #include "delta_services/adapters/delta_adapters.h"
 
@@ -305,6 +307,8 @@ static struct
 	int presence_title;
 	int presence_activity;
 	int presence_lobby;
+	/* (and whether its voice chat is on: browser_presence_voice) */
+	int presence_voice;
 	unsigned long presence_activity_said;
 	/* the members a title adds after its activity, and that title (browser_presence_detail) */
 	int presence_detail_title;
@@ -4083,7 +4087,7 @@ static void update_presence(void)
 		most one every 10 s, and once a minute - delta_presence_due -,
 		with the game's invite when it has one; the site's last word
 		waited out as below) */
-		int lobby = browser.presence_lobby, title = browser.presence_title;
+		int lobby = browser.presence_lobby, title = browser.presence_title, voice = browser.presence_voice;
 		char detail[DELTA_PRESENCE_DETAIL_SIZE];
 		int choices = (inputs.share ? 1 : 0) | (inputs.linked ? 2 : 0) | (inputs.hidden ? 4 : 0);
 
@@ -4104,8 +4108,8 @@ static void update_presence(void)
 		/* (what more the title said: Halo 3's, delta_presence_detail_fields) */
 		snprintf(detail, sizeof(detail), "%s", browser.presence_detail_title == title ? browser.presence_detail : "");
 		pthread_mutex_unlock(&browser_lock);
-		if (delta_presence_fields_lobby(fields, sizeof(fields), title, activity,
-			inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby) < 0)
+		if (delta_presence_add_voice(fields, sizeof(fields), delta_presence_fields_lobby(fields, sizeof(fields), title,
+			activity, inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby), title, voice) < 0)
 			return;
 		if (detail[0] && strlen(fields) + strlen(detail) < sizeof(fields))
 			strcat(fields, detail);
@@ -4663,7 +4667,36 @@ static struct
 	/* the site has no seat for profiles on two machines (404): not asked
 	again this session */
 	int seat_absent;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0 };
+	/* (another title's copy, linked) this copy's level in each playlist, as
+	the ratings service last said (GET /v2/ratings/players/<account>), put
+	on the playlists each time they are kept; a site without the service
+	(404, or an answer that isn't the service's) isn't asked again this
+	session, and one that failed otherwise waits RATINGS_RETRY */
+	int level_count;
+	char level_playlists[SOCIAL_MATCH_PLAYLISTS * 2][SOCIAL_MATCH_ID_SIZE];
+	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
+	int ratings_absent;
+	unsigned long ratings_failed;
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, 0, { "" }, { 0 }, 0, 0 };
+
+/* (the ratings service down or unreachable: asked again no sooner than this, ms) */
+enum { RATINGS_RETRY = 300000 };
+
+/* (under the lock) the levels heard put on a set of playlists */
+static void match_levels_apply(struct social_match *match)
+{
+	int index, k;
+
+	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		match->playlists[index].level = 0;
+		for (k = 0; k < matchmaking.level_count; k++)
+		{
+			if (!strcmp(matchmaking.level_playlists[k], match->playlists[index].id))
+				match->playlists[index].level = matchmaking.levels[k];
+		}
+	}
+}
 
 static const char *match_state_word(int state)
 {
@@ -4701,6 +4734,9 @@ static const char *match_refusal(const char *reason, int status)
 		return "Party too big";
 	if (!strcmp(reason, "needs_maps"))
 		return "Missing maps";
+	/* (Halo 2's required level: a member's access level under it) */
+	if (!strcmp(reason, "level"))
+		return "A party member can't play this playlist.";
 	/* (one profile on two machines: the other one is searching or in a
 	party; this one stays signed in) */
 	if (!strcmp(reason, "other_machine"))
@@ -4768,13 +4804,79 @@ static void match_keep(const struct social_match *read)
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
 	}
+	/* (each playlist's name in the player's language, when the title's game
+	files name it: playlists.json, delta_config_files.h) */
+	{
+		int index;
+
+		for (index = 0; index < kept.playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+		{
+			char name[SOCIAL_MATCH_NAME_SIZE];
+
+			if (delta_config_playlist_text(title_current(), kept.playlists[index].id, name, (int)sizeof(name), NULL,
+				0) == DELTA_SERVICE_OK)
+			{
+				memcpy(kept.playlists[index].name, name, sizeof(name));
+			}
+		}
+	}
 	/* (the seat is browser.c's own ask's, not /v1/match's) */
 	kept.seat = seat;
 	kept.seat_busy = seat_busy;
 	memcpy(kept.seat_platform, seat_platform, sizeof(kept.seat_platform));
+	match_levels_apply(&kept);
 	matchmaking.match = kept;
 	matchmaking.serial++;
 }
+/* (another title's copy, linked, after its playlists are listed) this
+copy's levels from the ratings service: GET /v2/ratings/players/<account>,
+the account the device certificate is for, a public read (a hidden record
+answers no levels to a read with no sign-in: none shown). Halo 1's copy
+doesn't ask: its asks stay as they were */
+static void update_match_levels(char *response, const char *title)
+{
+#ifdef HALO_DELTA_IDENTITY
+	unsigned char certificate[IDENTITY_DEVICE_MOST], issuer[IDENTITY_ISSUER_SIZE];
+	struct identity_device device;
+	char path[96], url[512], error[256];
+	char playlists[SOCIAL_MATCH_PLAYLISTS * 2][SOCIAL_MATCH_ID_SIZE];
+	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
+	int certificate_size = 0, status, count, k;
+
+	if (!browser_identity_card(NULL, certificate, &certificate_size, issuer, &device))
+		return;
+	memcpy(path, "/v2/ratings/players/", 20);
+	for (k = 0; k < IDENTITY_ID_SIZE; k++)
+		snprintf(path + 20 + 2 * k, sizeof(path) - 20 - 2 * k, "%02x", device.account[k]);
+	server_url(path, url, sizeof(url));
+	response[0] = 0;
+	status = posix_browser_request(url, NULL, NULL, response, SOCIAL_RESPONSE, error, sizeof(error));
+	count = status == 200 ? delta_profile_parse_ratings(response, title, playlists, levels,
+		SOCIAL_MATCH_PLAYLISTS * 2) : -1;
+	pthread_mutex_lock(&browser_lock);
+	if (status == 404 || status == 501 || (status == 200 && count < 0))
+		matchmaking.ratings_absent = 1;
+	else if (count < 0)
+		matchmaking.ratings_failed = p2p_now();
+	if (count >= 0)
+	{
+		matchmaking.level_count = count;
+		memcpy(matchmaking.level_playlists, playlists, sizeof(playlists));
+		memcpy(matchmaking.levels, levels, sizeof(levels));
+		match_levels_apply(&matchmaking.match);
+		matchmaking.serial++;
+	}
+	pthread_mutex_unlock(&browser_lock);
+	if (count >= 0)
+		platform_log("Matchmaking: levels in %d playlist%s", count, count == 1 ? "" : "s");
+	else if (status == 404 || status == 501 || status == 200)
+		platform_log("Matchmaking: no ranks on this site (%d); not asked again", status);
+#else
+	(void)response;
+	(void)title;
+#endif
+}
+
 
 /* (another title's copy, linked, after its playlists are listed) which of
 the profile's machines holds its seat: POST /v1/social/seat {} reads it,
@@ -4875,6 +4977,8 @@ static void update_match(void)
 		pthread_mutex_unlock(&browser_lock);
 		if (parsed && title && linked && !matchmaking.seat_absent)
 			update_match_seat(response);
+		if (parsed && title && linked && !matchmaking.ratings_absent && elapsed(matchmaking.ratings_failed, RATINGS_RETRY))
+			update_match_levels(response, title);
 		return;
 	}
 	if (polling)
@@ -6496,6 +6600,14 @@ void browser_presence_activity(int title, int activity, int lobby)
 	browser.presence_activity = activity;
 	browser.presence_lobby = lobby;
 	browser.presence_activity_said = p2p_now() | 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_presence_voice(int on)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	browser.presence_voice = on != 0;
 	pthread_mutex_unlock(&browser_lock);
 }
 

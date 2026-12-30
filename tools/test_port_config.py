@@ -29,10 +29,12 @@ player's can have:
 - the dedicated server's file: only the settings it reads; the game's
   settings it leaves out still load from an older file, which stays as it is.
 
-Needs only a C compiler. Usage: test_port_config.py [--cc clang]
+Needs only a C compiler. Usage: test_port_config.py [--cc clang] [--jobs N]
+(each build kind's tests run in a process of their own, one for each core)
 """
 
 import argparse
+import concurrent.futures
 import itertools
 import os
 import re
@@ -4133,110 +4135,137 @@ setting's section is one of config.toml's (ALL lists by them)."""
 
 
 
+def run_tests(lines, label, tests, *arguments):
+	"""Each test with arguments, its line ("ok   label: name", or FAIL with
+	what failed) added to lines."""
+	for test in tests:
+		try:
+			test(*arguments)
+			lines.append(f"ok   {label}{test.__name__}")
+		except AssertionError as error:
+			lines.append(f"FAIL {label}{test.__name__}: {error}")
+
+
+# (each part below builds its own programs in a folder of its own and runs
+# their tests in a process of its own: main runs them side by side, one for
+# each core, and prints each part's lines in this order)
+
+def part_xbox(cc, directory):
+	lines = []
+	program = build(cc, "xbox", directory / "xbox")
+	run_tests(lines, "xbox: ", (test_xbox_follows_new_defaults, test_xbox_tuning, test_xbox_retired_console_settings,
+		test_xbox_look), program, directory / "xbox" / "cases")
+	run_tests(lines, "xbox: ", (test_old_chupathingy_potato,), program, directory / "xbox" / "cases", "xbox")
+	return lines
+
+
+def part_x360(cc, directory):
+	lines = []
+	program = build(cc, "x360", directory / "x360")
+	run_tests(lines, "x360: ", (test_old_chupathingy_potato,), program, directory / "x360" / "cases", "x360")
+	return lines
+
+
+def part_windows64(cc, directory):
+	lines = []
+	program = build(cc, "windows64", directory / "windows64")
+	run_tests(lines, "windows64: ", (test_windows_renderer_default,), program, directory / "windows64" / "cases")
+	return lines
+
+
+def part_steamlink(cc, directory):
+	lines = []
+	program = build(cc, "steamlink", directory / "steamlink")
+	run_tests(lines, "steamlink: ", (test_steamlink_preset,), program, directory / "steamlink" / "cases")
+	return lines
+
+
+ROWS_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck")
+
+
+def part_rows(cc, directory, kind):
+	lines = []
+	program = build(cc, kind, directory / f"{kind}_rows", rows=True)
+	tests = (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
+		test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
+		test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
+		test_steamdeck_rows, test_steamdeck_lcd_rows)
+	# (the Steam Deck build: a desktop build's rows, but its own
+	# frame rates, which port_settings.py's lists don't have)
+	tests = [test for test in tests if not ((kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree))
+		or (kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)))]
+	run_tests(lines, f"{kind}: ", tests, program, directory / f"{kind}_rows" / "cases",
+		"desktop" if kind == "steamdeck" else kind)
+	return lines
+
+
+def part_console_limits(cc, directory):
+	lines = []
+	program = build(cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
+	run_tests(lines, "desktop_console_limits: ", (test_value_lists_agree,), program,
+		directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
+	return lines
+
+
+LIGHTING_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu")
+
+
+def part_lighting(cc, directory, kind):
+	lines = []
+	program = build(cc, kind, directory / f"{kind}_lighting")
+	run_tests(lines, f"{kind}: ", (test_lighting_older_values, test_retired_values), program,
+		directory / f"{kind}_lighting" / "cases", kind)
+	run_tests(lines, f"{kind}: ", (test_coop_enemies_default,), program, directory / f"{kind}_lighting" / "cases",
+		None, kind)
+	return lines
+
+
+def part_defaults(cc, directory, kind):
+	lines = []
+	# (OLD_SERVER_FILE, from desktop32's program, for desktop32 and the kinds
+	# after it in DEFAULTS, as when the kinds ran one after another)
+	global OLD_SERVER_FILE
+	kinds = list(DEFAULTS)
+	if kinds.index(kind) >= kinds.index("desktop32"):
+		old = build(cc, "desktop32", directory / f"{kind}_old_server")
+		OLD_SERVER_FILE = make_old_server_file(old, directory / f"{kind}_old_server" / "cases")
+	program = build(cc, kind, directory / kind)
+	run_tests(lines, f"{kind}: ", (test_unique_settings, test_new_file, test_previous_release_file,
+		test_answered_first_question, test_start_alone, test_answered_earlier, test_chosen_port_kept,
+		test_file_without_the_settings, test_readded_by_older_version, test_before_config_version,
+		test_renamed_setting, test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write,
+		test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set,
+		test_packaged_install, test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs,
+		test_renderer_round_trip, test_look, test_preset_from_older_files, test_preset_xbox_and_potato,
+		test_preset_environment, test_lighting, test_hdr_row, test_opensauce_effects, test_window_keys,
+		test_frame_rate, test_vsync_row, test_playlist_downloads, test_launcher_mode, test_coop_enemies_default,
+		test_touch_controls_default, test_audio_spatial),
+		program, directory / kind / "cases", DEFAULTS[kind], kind)
+	return lines
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
+	parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+		help="parts run side by side (default: one for each core; 1: one after another)")
 	arguments = parser.parse_args()
-	failures = 0
-	for test in (test_menus_one_home, test_all_table_keys):
-		try:
-			test()
-			print(f"ok   {test.__name__}")
-		except AssertionError as error:
-			print(f"FAIL {test.__name__}: {error}")
-			failures += 1
+	lines = []
+	run_tests(lines, "", (test_menus_one_home, test_all_table_keys))
+	print("\n".join(lines), flush=True)
+	failures = sum(line.startswith("FAIL") for line in lines)
+	# (the longest first: the defaults' and the rows' kinds)
+	parts = [(part_defaults, kind) for kind in DEFAULTS] + [(part_rows, kind) for kind in ROWS_KINDS] + [
+		(part_lighting, kind) for kind in LIGHTING_KINDS] + [(part_xbox,), (part_x360,), (part_windows64,),
+		(part_steamlink,), (part_console_limits,)]
 	with tempfile.TemporaryDirectory() as directory:
 		directory = Path(directory)
-		program = build(arguments.cc, "xbox", directory / "xbox")
-		for test in (test_xbox_follows_new_defaults, test_xbox_tuning, test_xbox_retired_console_settings, test_xbox_look):
-			try:
-				test(program, directory / "xbox" / "cases")
-				print(f"ok   xbox: {test.__name__}")
-			except AssertionError as error:
-				print(f"FAIL xbox: {test.__name__}: {error}")
-				failures += 1
-		for kind in ("xbox", "x360"):
-			if kind != "xbox":
-				program = build(arguments.cc, kind, directory / kind)
-			try:
-				test_old_chupathingy_potato(program, directory / kind / "cases", kind)
-				print(f"ok   {kind}: test_old_chupathingy_potato")
-			except AssertionError as error:
-				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
-				failures += 1
-		program = build(arguments.cc, "windows64", directory / "windows64")
-		try:
-			test_windows_renderer_default(program, directory / "windows64" / "cases")
-			print("ok   windows64: test_windows_renderer_default")
-		except AssertionError as error:
-			print(f"FAIL windows64: test_windows_renderer_default: {error}")
-			failures += 1
-		program = build(arguments.cc, "steamlink", directory / "steamlink")
-		try:
-			test_steamlink_preset(program, directory / "steamlink" / "cases")
-			print("ok   steamlink: test_steamlink_preset")
-		except AssertionError as error:
-			print(f"FAIL steamlink: test_steamlink_preset: {error}")
-			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck"):
-			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
-			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
-				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
-				test_steamdeck_rows, test_steamdeck_lcd_rows):
-				# (the Steam Deck build: a desktop build's rows, but its own
-				# frame rates, which port_settings.py's lists don't have)
-				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
-						kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)):
-					continue
-				try:
-					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)
-					print(f"ok   {kind}: {test.__name__}")
-				except AssertionError as error:
-					print(f"FAIL {kind}: {test.__name__}: {error}")
-					failures += 1
-		program = build(arguments.cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
-		try:
-			test_value_lists_agree(program, directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
-			print("ok   desktop_console_limits: test_value_lists_agree")
-		except AssertionError as error:
-			print(f"FAIL desktop_console_limits: test_value_lists_agree: {error}")
-			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
-			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
-			for test in (test_lighting_older_values, test_retired_values):
-				try:
-					test(program, directory / f"{kind}_lighting" / "cases", kind)
-					print(f"ok   {kind}: {test.__name__}")
-				except AssertionError as error:
-					print(f"FAIL {kind}: {test.__name__}: {error}")
-					failures += 1
-			try:
-				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", None, kind)
-				print(f"ok   {kind}: test_coop_enemies_default")
-			except AssertionError as error:
-				print(f"FAIL {kind}: test_coop_enemies_default: {error}")
-				failures += 1
-		for kind in DEFAULTS:
-			program = build(arguments.cc, kind, directory / kind)
-			if kind == "desktop32":
-				global OLD_SERVER_FILE
-				OLD_SERVER_FILE = make_old_server_file(program, directory / kind / "cases")
-			for test in (test_unique_settings, test_new_file, test_previous_release_file, test_answered_first_question,
-				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
-				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
-				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set, test_packaged_install,
-				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
-				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
-				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_touch_controls_default,
-				test_audio_spatial):
-				try:
-					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
-					print(f"ok   {kind}: {test.__name__}")
-				except AssertionError as error:
-					print(f"FAIL {kind}: {test.__name__}: {error}")
-					failures += 1
+		with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, arguments.jobs)) as pool:
+			futures = [pool.submit(part, arguments.cc, directory, *rest) for part, *rest in parts]
+			for future in futures:
+				part_lines = future.result()
+				print("\n".join(part_lines), flush=True)
+				failures += sum(line.startswith("FAIL") for line in part_lines)
 	sys.exit(1 if failures else 0)
 
 

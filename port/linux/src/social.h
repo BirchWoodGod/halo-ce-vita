@@ -254,6 +254,9 @@ struct social_friend
 	char difficulty[SOCIAL_PRESENCE_DETAIL_SIZE];
 	char game_type[SOCIAL_PRESENCE_DETAIL_SIZE];
 	int coop;
+	/* their voice chat is on (Halo 2's friend record's voice flag), as
+	their copy says it: 0 not said, as a site or a copy from before */
+	int voice;
 };
 
 /* a friend request to this player */
@@ -960,6 +963,15 @@ struct social_match_playlist
 	/* the map sets one of which a player needs to play it (none: anyone) */
 	int need_count;
 	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
+	/* (Halo 2's hopper rules: 0 each when the site leaves them out) this
+	copy's player's level in it, 1 to 50 as shown (0 none yet: browser.c
+	fills it from the ratings service, GET /v2/ratings/players/<account>,
+	never /v1/match); the access level (0 to 7) a player needs to see and
+	search it ("required_level"), and whether it is listed to everyone
+	anyway ("always_listed") */
+	int level;
+	int required_level;
+	int always_listed;
 };
 
 struct social_match
