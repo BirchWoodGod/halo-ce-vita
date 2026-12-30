@@ -7340,6 +7340,20 @@ void guide_update(boolean menu_open)
 	report_player_update();
 	/* (logs sent with SEND MY LOGS' window closed: their code) */
 	guide_logs_update();
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the app's import picked Download from Steam: WORKSHOP, with each
+	game's files from MCC at its top; asked again until the Guide opens) */
+	{
+		extern int android64_steam_downloads_asked(int take);
+
+		if (android64_steam_downloads_asked(0))
+		{
+			guide_open_workshop();
+			if (guide.open && guide.section == SOCIAL_SECTION_WORKSHOP)
+				android64_steam_downloads_asked(1);
+		}
+	}
+#endif
 	/* (WORKSHOP's folders watched while it shows, or an item waits on Steam) */
 	guide_workshop_update(guide.open && guide.section == SOCIAL_SECTION_WORKSHOP);
 	/* (a section no longer listed, PLAYERS HERE as a game ends: the next
