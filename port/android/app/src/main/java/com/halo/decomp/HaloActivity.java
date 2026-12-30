@@ -77,6 +77,7 @@ public class HaloActivity extends SDLActivity {
         applyFrameRate();
         trackGestureInsets();
         acquireMulticastLock();
+        logControllers();
         // a new version looked for while the game starts
         Updater.start(this);
         steamDownloadsAsked(getIntent());
@@ -410,6 +411,38 @@ public class HaloActivity extends SDLActivity {
             android.util.Log.i("chupathingyce", "steady speed: " + (!offered ? "not offered on this device" :
                 on ? "on" : "off"));
         });
+    }
+
+    /**
+     * the controllers Android lists, and an AYN handheld's controller style
+     * where a normal app can read it, in the log: a handheld's own controls
+     * are known by name in the game (xinput_sdl.c's gamepad_built_in), and
+     * a tester's log says what each device calls itself. AYN's firmware
+     * keeps its style (Xbox, Odin, Disconnect) in Settings.System's
+     * flip_button_layout and no_create_gamepad_button_layout (as
+     * OdinTools, MIT, reads them); other devices have neither key.
+     */
+    private void logControllers() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual() ||
+                ((device.getSources() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD &&
+                 (device.getSources() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK))
+                continue;
+            android.util.Log.i("chupathingyce", String.format("controller: \"%s\" %04x:%04x%s", device.getName(),
+                device.getVendorId(), device.getProductId(),
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? (device.isExternal() ? ", says external" :
+                ", says built in") : ""));
+        }
+        try {
+            int flip = android.provider.Settings.System.getInt(getContentResolver(), "flip_button_layout", -1);
+            int none = android.provider.Settings.System.getInt(getContentResolver(), "no_create_gamepad_button_layout", -1);
+            if (flip >= 0 || none >= 0)
+                android.util.Log.i("chupathingyce", "controller style (AYN): " +
+                    (none == 1 ? "disconnect" : flip == 1 ? "xbox" : "odin"));
+        } catch (RuntimeException e) {
+            // (not readable here)
+        }
     }
 
     /** the frames a second the game draws at (FRAME RATE); 0 for the display's fastest */
