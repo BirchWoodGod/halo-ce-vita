@@ -37,8 +37,8 @@ enum
 
 /* the make's: names alone, no tag indices (a kept level comes back in another run) */
 #if defined(HALO_VITA)
-/* (the Vita: made on the make's first line, in the game's heap, and let go at the next clear. A level loaded from its
-PC-made files has no make, so none is made: 272 KB less of the program's static memory) */
+/* (the Vita: made on the make's first line, in the C library's heap - the game's is full in a match - and let go at
+the next clear: 272 KB less of the program's static memory, held only while a level that has lines is up) */
 static struct impact_effects_table
 #else
 static struct
@@ -73,7 +73,7 @@ void h3_impact_effects_clear(void)
 {
 #if defined(HALO_VITA)
 	if (impact_effects_made)
-		free(impact_effects_made);
+		(free)(impact_effects_made);
 	impact_effects_made = NULL;
 #else
 	memset(&impact_effects, 0, sizeof(impact_effects));
@@ -90,7 +90,7 @@ static unsigned char impact_effects_place(char const *projectile, char const *ef
 #if defined(HALO_VITA)
 	if (!impact_effects_made)
 	{
-		if (!(impact_effects_made = malloc(sizeof(*impact_effects_made))))
+		if (!(impact_effects_made = (malloc)(sizeof(*impact_effects_made))))
 			return FALSE;
 		memset(impact_effects_made, 0, sizeof(*impact_effects_made));
 		platform_log("h3 impact effects: the table made (%lu KB)", (unsigned long)(sizeof(*impact_effects_made) >> 10));
