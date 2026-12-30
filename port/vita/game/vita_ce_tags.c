@@ -95,6 +95,7 @@ static struct
 
 void vita_ce_mcc_hud(unsigned char *tags, unsigned long base, unsigned long size, unsigned char *instances,
 	unsigned long tag_count);
+void vita_ce_mcc_scripts(unsigned char *tags, unsigned long base, unsigned long size, unsigned long scenario_address);
 
 /* ---------- private code */
 
@@ -203,7 +204,12 @@ boolean platform_ce_tags_read(void *tags, unsigned long size)
 	vita_ce_tags.bsp_count = (long)bsp_count;
 	/* (an MCC map's HUD, laid out for a screen twice the Xbox's: vita_ce_hud.c) */
 	if (link == VITA_CE_LINK_MCC)
+	{
 		vita_ce_mcc_hud(bytes, VITA_CE_TAG_CACHE, size, instances, tag_count);
+		/* (and its script nodes, an array larger than the game's: vita_ce_scripts.c) */
+		vita_ce_mcc_scripts(bytes, VITA_CE_TAG_CACHE, size,
+			word_at(instances + scenario_index * VITA_CE_TAG_INSTANCE_SIZE + VITA_CE_TAG_INSTANCE_ADDRESS));
+	}
 	return TRUE;
 }
 

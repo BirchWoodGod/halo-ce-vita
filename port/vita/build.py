@@ -343,7 +343,8 @@ CE_MAPS_FEATURES = [
     "-DHALO_CONSOLE_NO_MAP_SHARE_HOST",
 ]
 # (and the Vita's units for it, in game/: compiled with the switch only)
-CE_MAPS_UNITS = ("vita_ce_maps.c", "vita_ce_tags.c", "vita_ce_bitmaps.c", "vita_ce_hud.c")
+CE_MAPS_UNITS = ("vita_ce_maps.c", "vita_ce_tags.c", "vita_ce_bitmaps.c", "vita_ce_hud.c",
+                 "vita_ce_scripts.c")
 
 # the game list and the Delta Guide (the desktop's game browser, its Online
 # Games and Link Profile, and the Guide over any screen), sized for the Vita:
