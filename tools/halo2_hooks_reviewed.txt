@@ -8,6 +8,7 @@ source/ai/action_guard.c 2b267a1e71feeab5
 source/ai/action_guard.c 8d89de18a690569c
 source/ai/action_guard.c ca31ede1c0b8f727
 source/ai/action_guard.c f1dee2d9e1acbff7
+source/ai/actions.c 03f2a55891863b59
 source/ai/actions.c 12144158320defa2
 source/ai/actions.c 2dbff7b38dc15b89
 source/ai/actions.c 35a2cd7245371361
@@ -17,6 +18,7 @@ source/ai/actions.c 63f65d21cb873418
 source/ai/actions.c 67526b94ac9b5470
 source/ai/actions.c 6ed226c693507b02
 source/ai/actions.c 945db772bce7c2be
+source/ai/actions.c cdf9e6475bb0df17
 source/ai/actions.c efa0b3db0af90610
 source/ai/actor_combat.c 1471531663ca7608
 source/ai/actor_combat.c 19706f9d5a79cefa
@@ -34,6 +36,7 @@ source/ai/actor_moving.c e5d026ee2c1f1dc9
 source/ai/actor_moving.c f23fc100d1313d21
 source/ai/actor_moving.c fbe9958bcb9d6f75
 source/ai/actor_perception.c 0213deecb3b3938d
+source/ai/actor_perception.c 06ec941310555eb0
 source/ai/actor_perception.c 13de15bbda3ac462
 source/ai/actor_perception.c 27da0fd00672eff8
 source/ai/actor_perception.c 34bd3a076584ee5c
