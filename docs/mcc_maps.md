@@ -555,10 +555,12 @@ these generated strings is not implemented.
 PR #94 supplies an MCC-owned eligibility helper only. MCC peer downloads are
 not enabled by it. The temporary policy covers hand-placed packages and excludes
 recognized Workshop content (numeric package folders or a valid
-`workshop_id.txt`), stock content, loose maps and `_shared`. Desktop players
-continue installing Workshop content through Steam or manually; Android players copy a package's folder into `assets_halo/mcc` by hand (see
+`workshop_id.txt`), stock content, loose maps and `_shared`. Players
+install Workshop content through the game's own Steam download (the Android
+app too), through Steam, or manually; a package's folder copied into
+`assets_halo/mcc` by hand still plays (see
 [Game data](../port/android/README.md#game-data) for the app's folder).
-Steam is not required on Android. This is a scope restriction, not a claim that
+Steam is not required for that. This is a scope restriction, not a claim that
 Workshop maps are unsafe or that manually copied maps are safe.
 
 The helper requires host opt-in, a known SHA-256 content identity and an explicit
