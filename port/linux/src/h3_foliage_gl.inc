@@ -33,13 +33,13 @@ static struct
 	int slot;
 	unsigned long generation, light_serial;
 	long vertex_count, instance_count;
-	GLint to_clip, camera, fade, params, sun, sun_colour, map, bake;
+	GLint to_clip, camera, fade, params, sun, sun_colour, map, bake, wind, gust_noise;
 	GLuint query;
 	BOOL query_pending;
 	double gpu_ms_sum;
 	long gpu_frames;
 	long drawn, skipped, instances_drawn;
-} h3_foliage_gl = { 0, 0, 0, 0, 0, FALSE, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, -1, 0, FALSE, 0.0, 0, 0, 0, 0 };
+} h3_foliage_gl = { 0, 0, 0, 0, 0, FALSE, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, FALSE, 0.0, 0, 0, 0, 0 };
 
 static const char h3_foliage_vertex_source[] =
 	"#version 450 core\n"
@@ -47,7 +47,7 @@ static const char h3_foliage_vertex_source[] =
 	"layout(location = 1) in vec2 coordinate;\n"
 	"layout(location = 2) in vec4 at;\n"          /* the placement: position, size (|q|^2) */
 	"layout(location = 3) in vec4 turn;\n"        /* its quaternion, of unit length */
-	"layout(location = 4) in vec4 colour;\n"      /* white; w its weight (not used yet: wind, sun) */
+	"layout(location = 4) in vec4 colour;\n"      /* white; w its weight (the wind sets' sway, the sun sets' sun) */
 	"layout(location = 5) in vec3 light;\n"       /* its baked light, linear */
 	"layout(location = 6) in vec3 normal;\n"      /* the mesh normal, 0 unknown */
 	"uniform vec4 to_clip[4];\n"
@@ -56,6 +56,8 @@ static const char h3_foliage_vertex_source[] =
 	"uniform vec4 params;\n"                     /* x the map linear; y shader; z shaded dark; w shaded bright */
 	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
 	"uniform vec4 sun_colour;\n"                 /* the sun sets' sun colour */
+	"uniform vec4 wind[3];\n"                    /* bend x y, oscillation, 1 on; 1 / gust size, the noise's offset x y, 1 noise bound; phase, frequency, 1 the original's program */
+	"uniform sampler2D gust_noise;\n"
 	"out vec2 v_coordinate;\n"
 	"out vec3 v_light;\n"
 	"out float v_fade;\n"
@@ -64,6 +66,27 @@ static const char h3_foliage_vertex_source[] =
 	"{\n"
 	"	vec3 offset = turned(turn, position * at.w);\n"
 	"	vec3 world = at.xyz + offset;\n"
+	/* (the "wind" sets, shader 0, as the original's decorator wind program: the gust noise at the placement (world
+	x, y over the gust size plus its offset carried along the wind; two channels, each read -1..1) times the
+	oscillation, plus the bend vector, times the placement's weight and the mesh vertex's height held to 0..1 (the foot
+	stays planted) is how far the vertex goes across; the bent vertex's height and that push are both shortened by
+	sqrt(h / (h + push^2)), h = 0.01 + the vertex's height times the placement's size, so a blade leans rather than
+	stretches. wind[2].z 0: the earlier stand-in, bend x noise x (1 + oscillation x a wave)) */
+	"	if (params.y < 0.5 && wind[0].w > 0.5 && wind[2].z > 0.5)\n"
+	"	{\n"
+	"		vec2 n = wind[1].w > 0.5 ? textureLod(gust_noise, at.xy * wind[1].x + wind[1].yz, 0.0).rg * 2.0 - 1.0 : vec2(0.0);\n"
+	"		vec2 push = (wind[0].xy + wind[0].z * n) * (colour.w * clamp(position.z, 0.0, 1.0));\n"
+	"		float h = 0.01 + at.w * position.z;\n"
+	"		float k = sqrt(abs(h / (h + dot(push, push))));\n"
+	"		offset = turned(turn, vec3(position.xy, position.z * k) * at.w);\n"
+	"		world = at.xyz + offset + vec3(push * k, 0.0);\n"
+	"	}\n"
+	"	else if (params.y < 0.5 && wind[0].w > 0.5)\n"
+	"	{\n"
+	"		float gust = wind[1].w > 0.5 ? textureLod(gust_noise, at.xy * wind[1].x + wind[1].yz, 0.0).r : 1.0;\n"
+	"		float wave = sin(6.2831853 * (wind[2].x * wind[2].y + gust));\n"
+	"		world.xy += wind[0].xy * (gust * (1.0 + wind[0].z * wave) * colour.w * clamp(position.z, 0.0, 1.0));\n"
+	"	}\n"
 	"	float d = distance(camera.xyz, at.xyz);\n"
 	"	float f = clamp(0.3 + 0.7 * (fade.y - d / camera.w) / max(fade.y - fade.x, 0.001), 0.0, 1.0);\n"
 	"	vec3 l = light;\n"
@@ -220,6 +243,8 @@ static BOOL h3_foliage_gl_ready(void)
 	h3_foliage_gl.sun_colour = glGetUniformLocation(h3_foliage_gl.program, "sun_colour");
 	h3_foliage_gl.map = glGetUniformLocation(h3_foliage_gl.program, "map");
 	h3_foliage_gl.bake = glGetUniformLocation(h3_foliage_gl.program, "bake");
+	h3_foliage_gl.wind = glGetUniformLocation(h3_foliage_gl.program, "wind");
+	h3_foliage_gl.gust_noise = glGetUniformLocation(h3_foliage_gl.program, "gust_noise");
 	glGenVertexArrays(1, &h3_foliage_gl.vertex_array);
 	glGenBuffers(1, &h3_foliage_gl.vertices);
 	glGenBuffers(1, &h3_foliage_gl.instances);
@@ -362,6 +387,21 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	{ float h3_c_[4] = { frame->sun_colour[0], frame->sun_colour[1], frame->sun_colour[2], 0.0f }; glUniform4fv(h3_foliage_gl.sun_colour, 1, h3_c_); }
 	{ float h3_v_[4] = { frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f, frame->display_scale > 0.0f ? frame->display_scale : 1.0f, 0.0f, 0.0f }; glUniform4fv(h3_foliage_gl.bake, 1, h3_v_); }
 	glUniform1i(h3_foliage_gl.map, 0);
+	/* (the wind: its values, and the gust noise at unit 1, repeating) */
+	{
+		BOOL noise = frame->wind_texture_id >= 0 && frame->wind_texture_id < H3T4_GL_TEXTURES && h3t4_gl.names[frame->wind_texture_id] &&
+			h3t4_gl.generation[frame->wind_texture_id] == frame->texture_generation;
+		BOOL on = frame->wind_bend[0] != 0.0f || frame->wind_bend[1] != 0.0f || (frame->wind_measured && frame->wind_oscillation != 0.0f);
+		float h3_w_[12] = { frame->wind_bend[0], frame->wind_bend[1], frame->wind_oscillation, on ? 1.0f : 0.0f,
+			frame->wind_gust, frame->wind_scroll[0], frame->wind_scroll[1], noise ? 1.0f : 0.0f,
+			frame->wind_phase, frame->wind_frequency, frame->wind_measured ? 1.0f : 0.0f, 0.0f };
+
+		glUniform4fv(h3_foliage_gl.wind, 3, h3_w_);
+		glUniform1i(h3_foliage_gl.gust_noise, 1);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, noise ? h3t4_gl.names[frame->wind_texture_id] : 0);
+		glBindSampler(1, h3t4_sampler_get(0));
+	}
 	glActiveTexture(GL_TEXTURE0);
 	sampler = h3t4_sampler_get(0);
 	glBindSampler(0, sampler);
@@ -415,6 +455,7 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 		h3_foliage_gl.query_pending = TRUE;
 	}
 	glBindSampler(0, 0);
+	glBindSampler(1, 0);
 	glDisable(GL_CULL_FACE);
 	glFrontFace(GL_CCW);
 	glBindVertexArray(device.vertex_array);

@@ -1,0 +1,5 @@
+Halo 2 and Halo 3 Steam Workshop maps load, show in the menus, and download when you join.
+Halo 2 co-op and the full main menu; Halo 3 co-op and dual wielding.
+Halo 2 and Halo 3 matchmaking for the Xbox and Xbox 360 files.
+Gun Game and Infection come to Halo CE.
+64-bit only: on a 32-bit PC, stay on 0.9.3.

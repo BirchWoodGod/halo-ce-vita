@@ -7,16 +7,20 @@ the Deck can read without root): Valve's "Jupiter" is the LCD Deck (a 60 Hz
 screen), "Galileo" the OLED Deck (90 Hz, HDR). Anything else is no Deck.
 The Steam Deck build (configure.py --steam-deck) logs it at the start and
 shows it on the Guide's ABOUT page. Its defaults are the same on both: the
-FRAME RATE row's DISPLAY follows the screen's rate (60 or 90), and its 90
-and HDR's HDR DISPLAY are for the OLED Deck.
+FRAME RATE row's DISPLAY follows the screen's rate (60 or 90). The LCD Deck's
+rows don't offer FRAME RATE's 90 or HDR's HDR DISPLAY (settings_rows.c), and
+a file's 90 or HDR DISPLAY runs as 60 or TONE MAPPED there (port_config.c).
+HALO_STEAM_DECK_BOARD gives a board's name in place of the machine's, for
+the tests and for trying one Deck's settings on another machine.
 
-No SDL, system or game dependency beyond stdio.
+No SDL, system or game dependency beyond the C library.
 */
 
 #ifndef __HALO_STEAM_DECK_MODEL_H
 #define __HALO_STEAM_DECK_MODEL_H
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum
@@ -50,8 +54,11 @@ static inline int steam_deck_model(void)
 	if (model < 0)
 	{
 		char board[64] = "";
-		FILE *file = fopen("/sys/class/dmi/id/board_name", "r");
+		const char *given = getenv("HALO_STEAM_DECK_BOARD");
+		FILE *file = given ? NULL : fopen("/sys/class/dmi/id/board_name", "r");
 
+		if (given)
+			snprintf(board, sizeof(board), "%s", given);
 		if (file)
 		{
 			if (!fgets(board, sizeof(board), file))

@@ -706,6 +706,7 @@ void weapon_ready(
 	return;
 }
 
+/* checked against the retail Xbox game (0x000bf950): the same */
 boolean weapon_put_away(
 	long weapon_index,
 	boolean immediate)
@@ -2334,7 +2335,7 @@ static long weapon_effect_new(
 	return result;
 }
 
-// TODO: finish
+/* checked against the retail Xbox game (0x000bf870): the same */
 static void weapon_reset(
 	long weapon_index)
 {
@@ -2410,6 +2411,8 @@ void weapon_preprocess_node_orientations(
 	return;
 }
 
+/* checked against the retail Xbox game (0x000bef70): the same state and
+animation table */
 static boolean weapon_set_state(
 	long weapon_index,
 	short new_state,
@@ -3678,7 +3681,8 @@ boolean weapon_update(
 			}
 		}
 
-		HALO2({ extern void h2_recoil_update(long, short, boolean, real); extern boolean h2_burst_continues(long, short); /* port: a Halo 2 weapon's recoil fraction (h2_recoil.c) */ h2_recoil_update(weapon_index, trigger_index, (triggers_down[trigger_index] || h2_burst_continues(weapon_index, trigger_index)) && trigger->state != _trigger_locked && trigger->state != _trigger_uninitialized, trigger->error); }) if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
+		HALO2({ extern boolean h2_spread_update(long, short, boolean, boolean, real, real, real *); /* port: a Halo 2 weapon's spread and recoil, Halo 2's rule (h2_recoil.c) */ if (h2_spread_update(weapon_index, trigger_index, trigger->state == _trigger_spewing, triggers_down[trigger_index] && !TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit), trigger_definition->runtime_error_acceleration_time, trigger_definition->runtime_error_deceleration_time, &trigger->error)) continue; })
+		if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
 		{
 			trigger->error+= trigger_definition->runtime_error_acceleration_time;
 			if (trigger->error>1.0f)

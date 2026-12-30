@@ -345,6 +345,12 @@ static void h3lu_picture_name(char const *level, char *out, size_t size)
 {
 	size_t k;
 
+	/* (port: an MCC Workshop map's, <file>@<item id>: its item's own picture - picture_load's w_) */
+	if (strchr(level, '@'))
+	{
+		snprintf(out, size, "w_%s", level);
+		return;
+	}
 	for (k = 0; level[k] >= '0' && level[k] <= '9'; k++)
 		;
 	if (k > 0 && level[k] == '_')
@@ -382,6 +388,17 @@ boolean h3_loading_level_begin(char const *name)
 		h3lu.white = texture_new(4, 4, pixels);
 	}
 	mapinfo_read(name, h3lu.title, (long)NUMBEROF(h3lu.title), h3lu.description, (long)NUMBEROF(h3lu.description));
+	/* (port: an MCC Workshop map's name and description, its item's) */
+	if (strchr(name, '@'))
+	{
+		char title[128], description[400];
+
+		if (halo2_mode_custom_map_text(name, title, (long)sizeof(title), description, (long)sizeof(description)) && title[0])
+		{
+			wide_from_utf8(h3lu.title, (long)NUMBEROF(h3lu.title), title);
+			wide_from_utf8(h3lu.description, (long)NUMBEROF(h3lu.description), description);
+		}
+	}
 	{
 		int month, day;
 

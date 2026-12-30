@@ -1,11 +1,15 @@
 /*
 HALO2_CORE_STUBS.C
 
-The native Halo 2 core's stub map: each online library call the core
-links (the Xbox's XOnline and XNet calls, and voice's XHV) mapped to the
-Delta service that answers it, and how. The core's stubs (its STUBS list)
-log and fail today; each moves to its service's call as the service lands.
-Names and answers only: no library code here or anywhere in the game.
+A plan, not wired: a native Halo 2 core's stub map. Each online library
+call such a core would link (the Xbox's XOnline and XNet calls, and
+voice's XHV) is mapped to the Delta service that would answer it, and how.
+Nothing in the game calls this table: no native Halo 2 core exists, and
+Halo 2 mode reaches the services through Project Ark (ark_halo2.c) and the
+Halo 1 engine's own calls. Only tools/test_delta_services.py and
+tools/test_delta_party.py read it, to check each row names a real service.
+When a native core lands, its stubs ask this table. Names and answers
+only: no library code here or anywhere in the game.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

@@ -50,6 +50,13 @@ long territories_bot_goals(
 	long player_index,
 	real_point3d *positions,
 	long maximum);
+/* the territory a living player stands in, as the host's last update found
+it (NONE: none); whether a territory is held by a player's side */
+long h2_territories_player_in(
+	long player_index);
+boolean h2_territories_side_holds(
+	long territory,
+	long player_index);
 /* the distributed netcode: the game type's state, in King's place */
 long territories_network_state_size(
 	void);
