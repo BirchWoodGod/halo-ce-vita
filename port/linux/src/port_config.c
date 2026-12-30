@@ -1475,6 +1475,23 @@ static const struct config_setting config_settings[] =
 		"use), or one style for every controller: \"duke\" (the original Xbox's),\n"
 		"\"xbox\", \"playstation\" or \"switch\". The keyboard shows its keys.\n"
 		"The Xbox menus show their own." },
+	{ "input.paddle_1", _config_string, "\"none\"", "HALO_PADDLE_1", _environment_value, _platform_all,
+		"The back paddle P1 of a controller (an Elite controller, a handheld's own\n"
+		"back buttons), as one of its buttons: \"none\", \"a\", \"b\", \"x\", \"y\",\n"
+		"\"black\", \"white\", \"lt\", \"rt\", \"ls\", \"rs\", \"back\", \"start\", \"up\",\n"
+		"\"down\", \"left\" or \"right\". Changes at once." },
+	{ "input.paddle_2", _config_string, "\"none\"", "HALO_PADDLE_2", _environment_value, _platform_all,
+		"The back paddle P2, as input.paddle_1 says." },
+	{ "input.paddle_3", _config_string, "\"none\"", "HALO_PADDLE_3", _environment_value, _platform_all,
+		"The back paddle P3, as input.paddle_1 says." },
+	{ "input.paddle_4", _config_string, "\"none\"", "HALO_PADDLE_4", _environment_value, _platform_all,
+		"The back paddle P4, as input.paddle_1 says." },
+#ifdef HALO_ANDROID
+	{ "input.swap_ab", _config_boolean, "false", "HALO_SWAP_AB", _environment_value, _platform_android,
+		"Swap A and B, and X and Y, on a handheld's own controls (AYN, Retroid,\n"
+		"AYANEO, Anbernic), for a device set to the other layout. Other\n"
+		"controllers stay as they are. Changes at once." },
+#endif
 	{ "input.button_look", _config_string, "\"gem\"", "HALO_BUTTON_LOOK", _environment_value, _platform_all,
 		"The look of the menus' and the Guide's buttons: \"gem\", \"flat\" or\n"
 		"\"dark_gems\" (the Duke's face buttons as the menus' own)." },

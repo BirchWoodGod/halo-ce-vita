@@ -14,6 +14,7 @@ port/common/input/host/touch_input.c 02c539012728f7e5 3  # platform
 port/common/input/host/touch_input.c 5870c2671f2c4ea8 4  # platform
 port/common/input/host/touch_input.c 84f4841ce682b422 2  # platform
 port/common/input/host/xinput_sdl.c 02c539012728f7e5 4  # platform
+port/common/input/host/xinput_sdl.c 056e409dfd9ac72c 3  # platform
 port/common/input/host/xinput_sdl.c 38574700bc0a05ca 1  # platform
 port/common/input/host/xinput_sdl.c 5870c2671f2c4ea8 5  # gap: a keyboard's keys are shown by their US names
 port/common/input/host/xinput_sdl.c 5ac97e48d7b336ef 3  # platform
@@ -87,7 +88,7 @@ port/linux/src/port_config.c 0c25380fe66c8426 1  # platform
 port/linux/src/port_config.c 1e0f79574d8e22d0 1  # platform
 port/linux/src/port_config.c 52dde63edfacd22e 2  # gap: anisotropic filtering and full model detail are off by default: a phone's GPU and battery
 port/linux/src/port_config.c 564b63870cbfdd03 6  # platform
-port/linux/src/port_config.c 5870c2671f2c4ea8 4  # platform
+port/linux/src/port_config.c 5870c2671f2c4ea8 5  # platform
 port/linux/src/port_config.c 741f40ea1aab19d2 1  # platform
 port/linux/src/port_config.c 8034f75cc7eb2de5 1  # platform
 port/linux/src/port_config.c 937dee9de17f2dd9 1  # gap: anti-aliasing is off by default (the desktop's is MSAA 2X): a phone's GPU and battery
@@ -136,6 +137,7 @@ port/linux/src/sdl_platform.h bac4dae01c2fecf1 1  # platform
 port/linux/src/settings_rows.c 056e409dfd9ac72c 4  # platform
 port/linux/src/settings_rows.c 5870c2671f2c4ea8 5  # gap: anti-aliasing has four choices: no SMAA, supersampling or MSAA 8X on a phone's GPU
 port/linux/src/settings_rows.c 6e27457b7bdda1fd 3  # gap: Forge needs a controller: the touch controls have none of its buttons
+port/linux/src/settings_rows.c bac4dae01c2fecf1 1  # platform
 port/linux/src/settings_rows.c d397a75b9321e047 2  # platform
 port/linux/src/settings_rows.h 5870c2671f2c4ea8 1  # platform
 port/linux/src/settings_rows.h fd595027519160cc 1  # platform
