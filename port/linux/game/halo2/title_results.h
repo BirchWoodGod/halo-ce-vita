@@ -48,14 +48,8 @@ enum
 	TITLE_RESULTS_MEDALS = 64,
 	TITLE_RESULTS_EVENTS = 4000,
 	/* (Halo 3's) sampled positions kept: past it, every other one of each
-	player's goes and the interval doubles. The Vita: 4000 (240 KB of its
-	static memory: the record is static there, title_results_game.c), a long
-	game's samples further apart */
-#if defined(HALO_VITA)
-	TITLE_RESULTS_POSITIONS = 4000,
-#else
+	player's goes and the interval doubles */
 	TITLE_RESULTS_POSITIONS = 16000,
-#endif
 	TITLE_RESULTS_KEY = 64,
 	TITLE_RESULTS_NAME = 48,
 	TITLE_RESULTS_TEXT = 96,

@@ -99,12 +99,7 @@ enum
 
 enum { BLOWS = 8 };
 
-/* (TITLE_RESULTS_RECORD_ON_HEAP: the record made in the C library's heap when a game it hosts starts recording, and let
-go when the game ends or stops - the Vita's static memory. Off for now: in the Vita's units calloc is the modes' heap's
-(h2_heap_calloc), and the record went back with the C library's free - a hosted Halo 3 game's end then hung in the C
-library's malloc, its heap damaged, and the report never opened; with the record static it does. Back on with the
-allocation and the free from one heap) */
-#if defined(HALO_VITA) && defined(TITLE_RESULTS_RECORD_ON_HEAP)
+#if defined(HALO_VITA)
 /* (the Vita: made in the C library's heap when a game it hosts starts recording, and let go when the game ends or
 stops - 390 KB of its static memory, which every game and menu had to spare; with no room the game is not recorded) */
 static struct title_results_recording
@@ -147,7 +142,7 @@ static struct
 	at again a few seconds into the postgame; 0: not to look) */
 	long scores_check_time;
 	long scores_sent[TITLE_RESULTS_TEAMS];
-#if defined(HALO_VITA) && defined(TITLE_RESULTS_RECORD_ON_HEAP)
+#if defined(HALO_VITA)
 } *results_made;
 #define results (*results_made)
 #define RESULTS_RECORDING (results_made && results_made->recording)
@@ -1212,7 +1207,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	}
 }
 
-#if defined(HALO_VITA) && defined(TITLE_RESULTS_RECORD_ON_HEAP)
+#if defined(HALO_VITA)
 static void results_let_go(void)
 {
 	if (results_made)
