@@ -91,8 +91,8 @@ this front end alone, never to this engine's menus or its Guide).
 /* (the roster bar's nameplates: roster_unfocused_ui's images on the 360's files) */
 #define H3M_NAMEPLATE_BARS 4
 #include "h3_appearance.h"
-#include "title_profile.h"
-#include "appearance_sync.h"
+#include "../title_profile.h"
+#include "../appearance_sync.h"
 #include "player_models.h"
 #include "../../src/controller_layout.h"
 #include "halo2_mode.h"

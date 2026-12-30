@@ -33,7 +33,7 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | # | Key | Service | Today | Next |
 | --- | --- | --- | --- | --- |
 | 1 | `titles` | Titles: numbers, names, what each can do | live | |
-| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1's colors on the profile |
+| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 1 colors and Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1 colors in the Delta Guide |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
 | 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title; Halo 1, Halo 2 and Halo 3 say what you're doing (`activity`: menus, campaign, custom, matchmaking, split screen, and Halo 3's `forge` and `theater`), Halo 3 its detail too (`stage`, `difficulty`, `coop`, `game_type`, `map`: keys only) | presence without a game ("Halo 2 · Campaign") |
@@ -205,11 +205,15 @@ them up with its new site.
 
 Each title's look is kept on the Delta profile, so it comes back on any
 device the profile signs in on (delta_services/delta_appearance.c, and
-game/halo2/appearance_sync.c for Halo 2 and Halo 3).
+game/appearance_sync.c: Halo 1's color in every build, Halo 2 and Halo 3
+with the Halo 2 mode).
 
 - **On the device** it stays where it is: the profile's `titles.txt`
   (Halo 2's `appearance`, Halo 3's `model`, `armor`, `colors` and
-  `emblem`), plus `synced <serial>` and `edited 1` per title.
+  `emblem`), plus `synced <serial>` and `edited 1` per title. Halo 1's
+  `color` is the profile's own armor color (an index, 0-17); `titles.txt`
+  keeps the one last seen, so a color picked in Halo 1's screens counts as
+  an edit. A random color isn't a look and doesn't go up.
 - **On the site** one look per profile and title, with a serial:
   `POST /v1/game/appearance` with the copy's key or device token. `{}`
   reads every title's `{"title", "serial", "look"}`; `{"title",
@@ -221,7 +225,7 @@ game/halo2/appearance_sync.c for Halo 2 and Halo 3).
   play off: nothing is sent, and the edits wait.
 - Looks are public, like a gamercard (`/v1/profiles/<id>`'s `looks`).
 - Nothing changes on any wire: in a match the host still decides, and
-  Halo 1's requests are as they were.
+  Halo 1's Legacy wire and its other requests are as they were.
 
 ## Game files
 

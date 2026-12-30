@@ -1,5 +1,5 @@
 """Appearance sync (port/linux/src/delta_services/delta_appearance.c and
-port/linux/game/halo2/appearance_sync.c):
+port/linux/game/appearance_sync.c):
 
 - each title's fields are the ones titles.txt keeps, and only plain values
   go into a look or a save;
@@ -10,6 +10,8 @@ port/linux/game/halo2/appearance_sync.c):
 - the choice: a newer look on the site wins, even over an edit made here
   on an older one; an edit on the site's serial goes up; a look with no
   copy on the site goes up;
+- Halo 1's color goes the same way, from the profile's own primary color,
+  in Halo 1's main menu only, and never onto the Legacy wire;
 - Halo 1's requests are not touched: browser.c sends the look only to
   /v1/game/appearance, and nothing else in the services names it.
 
@@ -155,7 +157,7 @@ def test_a_look_that_arrives_shows_in_the_open_menus():
     # copy in its appearance panes, reads it again when the count changes.
     # Halo 2's menus read the profile each time they draw)
     halo2 = ROOT / "port" / "linux" / "game" / "halo2"
-    sync = (halo2 / "appearance_sync.c").read_text(encoding="utf-8")
+    sync = (ROOT / "port" / "linux" / "game" / "appearance_sync.c").read_text(encoding="utf-8")
     assert "appearance_sync.taken++" in sync
     menu = (halo2 / "h3_menu.c").read_text(encoding="utf-8")
     update = menu[menu.index("void h3_menu_update(void)\n{"):]
@@ -164,3 +166,23 @@ def test_a_look_that_arrives_shows_in_the_open_menus():
     h2 = (halo2 / "h2_menu.c").read_text(encoding="utf-8")
     shown = h2[h2.index("static void h2_menu_appearance_shown("):]
     assert "h2_emblem_profile_get(player_models_first_profile(), emblem);" in shown[:shown.index("\n}\n")]
+
+
+def test_halo1_color_follows_the_profile_off_the_wire():
+    game = ROOT / "port" / "linux" / "game"
+    sync = (game / "appearance_sync.c").read_text(encoding="utf-8")
+    # (Halo 1's color is always synced; Halo 2's and Halo 3's only with the mode)
+    titles = sync[sync.index("appearance_sync_titles[] ="):]
+    titles = titles[:titles.index("};")]
+    assert titles.index("TITLE_PROFILE_HALO1") < titles.index("#ifdef HALO_HALO2") < titles.index("TITLE_PROFILE_HALO2")
+    # (read from and written to the profile's own primary color; random isn't a look)
+    assert "player.primary_color_index < 0" in sync
+    assert "player.primary_color_index = (short)color;" in sync and "player_profile_save(profile, &player);" in sync
+    # (only Halo 1's main menu runs it from the main loop)
+    assert "title_current() == TITLE_HALO1 && main_menu_is_active()" in sync
+    main = (ROOT / "source" / "main" / "main.c").read_text(encoding="utf-8")
+    assert "appearance_sync_halo1_update();" in main
+    # (nothing here reaches a game's wire: the network game, the Legacy
+    # messages or Delta Peer)
+    for name in ("network_game", "delta_peer", "legacy_", "network_client", "network_server"):
+        assert name not in sync, name
