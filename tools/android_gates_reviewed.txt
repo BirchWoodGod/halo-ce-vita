@@ -1,0 +1,185 @@
+# tools/test_android_parity.py: the preprocessor lines that ask HALO_ANDROID or __ANDROID__ in the shared code
+# (source, port/common, port/linux), each reviewed: its file, a hash of its text, how many times the file has it, and what they do for the app.
+#   platform   Android's way of doing the same job (its storage, its input, OpenGL ES, bionic)
+#   same       nothing a player sees (a section name, a log line, a test tool)
+#   gap: why   the app goes without something the desktop has; docs/android-parity.md has it
+port/common/content/game/map_families.c 9b55257951e0703c 1  # same
+port/common/content/game/mods.c 056e409dfd9ac72c 1  # gap: mods keep 96 MB of tags in memory, not 160 MB: a phone's memory
+port/common/content/host/cabinet.c bac4dae01c2fecf1 1  # gap: the app's own importer reads the files (MapImporter.java); Halo PC's disc and Custom Edition's installer aren't read on Android
+port/common/content/host/ce_installer.c bac4dae01c2fecf1 1  # gap: the app's own importer reads the files (MapImporter.java); Halo PC's disc and Custom Edition's installer aren't read on Android
+port/common/content/host/pc_disc.c bac4dae01c2fecf1 1  # gap: the app's own importer reads the files (MapImporter.java); Halo PC's disc and Custom Edition's installer aren't read on Android
+port/common/content/host/xiso.c 02f29353cfd2f8b3 1  # platform
+port/common/input/game/touch_game.c 5870c2671f2c4ea8 1  # platform
+port/common/input/host/touch_input.c 02c539012728f7e5 3  # platform
+port/common/input/host/touch_input.c 5870c2671f2c4ea8 4  # platform
+port/common/input/host/touch_input.c 84f4841ce682b422 2  # platform
+port/common/input/host/xinput_sdl.c 02c539012728f7e5 4  # platform
+port/common/input/host/xinput_sdl.c 056e409dfd9ac72c 3  # platform
+port/common/input/host/xinput_sdl.c 38574700bc0a05ca 1  # platform
+port/common/input/host/xinput_sdl.c 5870c2671f2c4ea8 5  # gap: a keyboard's keys are shown by their US names
+port/common/input/host/xinput_sdl.c 5ac97e48d7b336ef 3  # platform
+port/common/input/host/xinput_sdl.c af17048432c7c794 2  # platform
+port/common/input/host/xinput_sdl.c bac4dae01c2fecf1 2  # platform
+port/common/input/host/xinput_sdl.c c79af962071704b8 3  # platform
+port/common/mcc/host/mcc_memory.c 5870c2671f2c4ea8 3  # platform
+port/common/modes/forge/game/forge.c 6e27457b7bdda1fd 2  # gap: Forge needs a controller: the touch controls have none of its buttons
+port/common/ui/game/guide.c 53318b87fb6834b7 2  # platform
+port/common/ui/game/guide_logs.c 4c5ada34fcbf5751 1  # platform
+port/common/ui/game/guide_logs.c e35126ec2803fef2 1  # platform
+port/common/ui/game/halt_screen.c 4c5ada34fcbf5751 1  # platform
+port/common/ui/game/halt_screen.c e35126ec2803fef2 1  # platform
+port/common/ui/host/menu_files.c 5870c2671f2c4ea8 1  # platform
+port/common/ui/host/menu_files.c bac4dae01c2fecf1 1  # platform
+port/common/ui/host/menu_files.c d397a75b9321e047 1  # platform
+port/linux/game/browser_screen.c c220528a555acb60 2  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/game/halo2/h2_caps.h 84568e408ac9cd13 1  # gap: Halo 2's PC tier is off: a phone's memory
+port/linux/game/halo2/h2_lighting.c 056e409dfd9ac72c 1  # gap: Halo 2's lighting stays classic until the app's renderers are seen drawing the new one
+port/linux/game/halo2/h2_port.h 57160abce248bd8c 1  # gap: Halo 2's full-size textures and bump maps (the PC tier) are off: a phone's memory
+port/linux/game/halo2/h2_shadows.c 690e650d714437da 1  # gap: Halo 2's shadows are off until the app's renderers are seen drawing them
+port/linux/game/halo2/h3_memory.c 2b6aef42b125e00e 3  # platform
+port/linux/game/halo2_mode.c aa15516e4f509ebc 1  # same
+port/linux/game/lighting_config.c 056e409dfd9ac72c 3  # gap: light effects draw on the default renderer (bgfx), not on the OpenGL ES fallback
+port/linux/game/lighting_config.c 337c25fad58f5804 1  # gap: light effects draw on the default renderer (bgfx), not on the OpenGL ES fallback
+port/linux/game/second_screen.c 6e27457b7bdda1fd 1  # platform
+port/linux/include/halo_console_features.h 681da3c587d13b3a 1  # gap: no screenshots or clips (HALO_CAPTURE): Android's own screenshot and recorder
+port/linux/include/halo_linux_prefix.h 0ae41f0dafd0953c 1  # platform
+port/linux/include/halo_linux_prefix.h 0e9a79c180f4f6c3 1  # platform
+port/linux/include/halo_linux_prefix.h 3a3579b013b0da92 2  # platform
+port/linux/include/halo_linux_source_fixups.h b20be22d9eee5b31 1  # gap: ray tracing needs desktop OpenGL's ray queries
+port/linux/include/halo_port_capacity.h 6a15126b5b23a651 1  # gap: Halo 2 and Halo 3 levels draw at most 32767 surfaces, not the desktop's 131072: a phone's memory
+port/linux/include/halo_port_capacity.h 83ee1ca4d07b73bb 1  # platform
+port/linux/include/halo_port_capacity.h 954fedf0379f8637 1  # gap: a Halo 3 level is loaded in parts with a 96 MB tag cache, not whole in 256 MB: a phone's memory
+port/linux/include/halo_port_capacity.h 99d2d4f871d8d84b 1  # platform
+port/linux/include/halo_port_capacity.h a3bfd0f2b89493bf 1  # platform
+port/linux/include/halo_port_capacity.h b8bb9b492af11069 1  # platform
+port/linux/include/halo_port_capacity.h b908240dd2c56e13 1  # platform
+port/linux/include/halo_port_features.h 094513d58ec3b11c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/include/halo_port_features.h a1164dd19868b760 1  # platform
+port/linux/include/halo_port_features.h b20be22d9eee5b31 1  # gap: ray tracing needs desktop OpenGL's ray queries
+port/linux/include/halo_port_features.h d17f30fce78b89a7 1  # platform
+port/linux/include/malloc.h 3a3579b013b0da92 1  # platform
+port/linux/include/title_overrides.h e223efe635178b35 1  # platform
+port/linux/src/bgfx_vulkan_check.inl 5870c2671f2c4ea8 3  # platform
+port/linux/src/browser.c db1c8023705731b4 1  # platform
+port/linux/src/build_identity.c 056e409dfd9ac72c 1  # platform
+port/linux/src/build_identity.c db1c8023705731b4 1  # platform
+port/linux/src/d3d8_bgfx.inl 5870c2671f2c4ea8 14  # gap: bgfx's transient buffers stop at 128 MB, not 256 MB: a phone's memory
+port/linux/src/d3d8_bgfx.inl a4321d749fb39995 1  # platform
+port/linux/src/d3d8_bgfx.inl cc3e0390f23def97 1  # platform
+port/linux/src/d3d8_bgfx.inl d397a75b9321e047 1  # platform
+port/linux/src/d3d8_gl.c 6e27457b7bdda1fd 2  # platform
+port/linux/src/delta_peer_game.c d397a75b9321e047 1  # platform
+port/linux/src/dsound_sdl.c 3d487daaaa2ce273 1  # gap: stereo only: no surround
+port/linux/src/event_upload.c 7a02d2fba3850a3c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/gl_functions.c 02c539012728f7e5 1  # platform
+port/linux/src/hud_hires.c 2e7d6880a47712b9 1  # gap: HUD pictures are decoded when first drawn, not as the map loads: about 60 MB less held
+port/linux/src/launcher.h 9319c8ae571be7a4 1  # gap: no setup screen: the app's own start screen, and the Guide's ALL page for the settings
+port/linux/src/memory_watch.c 9b8e7ac59ec856a2 1  # platform
+port/linux/src/modern_lighting.c acf7982886df3e4e 2  # gap: glow draws on the default renderer (bgfx), not on the OpenGL ES fallback
+port/linux/src/msvc_crt.c 6150ad431643c458 1  # platform
+port/linux/src/opensauce_postprocess_gl.inl cf251a0a02979669 1  # gap: OpenSauce's effects draw on the default renderer (bgfx), not on the OpenGL ES fallback
+port/linux/src/p2p.c 402893dd8721ee04 2  # platform
+port/linux/src/p2p.c 5870c2671f2c4ea8 2  # platform
+port/linux/src/p2p.c bac4dae01c2fecf1 3  # platform
+port/linux/src/platform.h 232186ec91b827ea 1  # platform
+port/linux/src/platform.h b908240dd2c56e13 1  # platform
+port/linux/src/platform.h d5669491a0006b61 1  # platform
+port/linux/src/port_config.c 0193a704a5ea0d26 1  # platform
+port/linux/src/port_config.c 0c25380fe66c8426 1  # platform
+port/linux/src/port_config.c 1e0f79574d8e22d0 1  # platform
+port/linux/src/port_config.c 52dde63edfacd22e 2  # gap: anisotropic filtering and full model detail are off by default: a phone's GPU and battery
+port/linux/src/port_config.c 564b63870cbfdd03 6  # platform
+port/linux/src/port_config.c 5870c2671f2c4ea8 6  # platform
+port/linux/src/port_config.c 741f40ea1aab19d2 1  # platform
+port/linux/src/port_config.c 8034f75cc7eb2de5 1  # platform
+port/linux/src/port_config.c 937dee9de17f2dd9 1  # gap: anti-aliasing is off by default (the desktop's is MSAA 2X): a phone's GPU and battery
+port/linux/src/port_config.c 98d6b463f105455f 2  # platform
+port/linux/src/port_config.c aa7b11666721dd42 1  # gap: the sun's light shafts aren't drawn on OpenGL ES
+port/linux/src/port_config.c b154099cc083fd7c 2  # platform
+port/linux/src/port_config.c bac4dae01c2fecf1 1  # platform
+port/linux/src/port_config.c d397a75b9321e047 2  # platform
+port/linux/src/port_config.c e431e4a59d623d75 1  # platform
+port/linux/src/port_config.c fd805e76b23ee012 1  # platform
+port/linux/src/port_config.h 32a55b1fe04ab34c 1  # platform
+port/linux/src/posix_browser.c 3a3579b013b0da92 2  # platform
+port/linux/src/posix_browser.c aa15516e4f509ebc 4  # platform
+port/linux/src/posix_crash.c 3a3579b013b0da92 7  # platform
+port/linux/src/posix_files.c 3a3579b013b0da92 1  # platform
+port/linux/src/posix_modern_lighting_rt.c ff24e1370f37b740 1  # gap: ray tracing needs desktop OpenGL's ray queries
+port/linux/src/posix_net.c 165c8bafeb4dc2d0 1  # platform
+port/linux/src/posix_net.c 3a3579b013b0da92 3  # platform
+port/linux/src/posix_net.c 5a0f50d40adb240e 3  # platform
+port/linux/src/posix_net.c aecc349ee8fc4581 1  # platform
+port/linux/src/posix_net.c f358753a93930da6 1  # platform
+port/linux/src/posix_steam_bridge.c 7a02d2fba3850a3c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/posix_steam_bridge.c ad6292614a9a9074 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/sdl_platform.c 02c539012728f7e5 5  # platform
+port/linux/src/sdl_platform.c 1e7dd892e3c54951 1  # platform
+port/linux/src/sdl_platform.c 254ed66199eb4cc4 1  # platform
+port/linux/src/sdl_platform.c 4310a397d6c63888 3  # gap: Halo 2 and Halo 3 need Halo's own maps on Android to start (LauncherActivity)
+port/linux/src/sdl_platform.c 5870c2671f2c4ea8 17  # platform
+port/linux/src/sdl_platform.c 5ac97e48d7b336ef 1  # platform
+port/linux/src/sdl_platform.c 6e27457b7bdda1fd 3  # platform
+port/linux/src/sdl_platform.c 6e9f9e9db3ccc399 1  # platform
+port/linux/src/sdl_platform.c 729c2a7c020b6a27 2  # platform
+port/linux/src/sdl_platform.c 996c5da028ba9fcb 1  # platform
+port/linux/src/sdl_platform.c aaf8c8a0710c4ab8 5  # gap: no HDR output
+port/linux/src/sdl_platform.c b900569d5ccb8e2e 1  # platform
+port/linux/src/sdl_platform.c bab85c915d2d1674 1  # platform
+port/linux/src/sdl_platform.c bac4dae01c2fecf1 25  # gap: no mouse pointer in the menus; Android owns the refresh rate
+port/linux/src/sdl_platform.c bd46973bb04d006a 6  # platform
+port/linux/src/sdl_platform.c c414434fe5d5a07b 1  # gap: no mouse pointer in the menus
+port/linux/src/sdl_platform.c da28586ab8d8b399 1  # platform
+port/linux/src/sdl_platform.c dba5264171735f65 1  # gap: Android owns the refresh rate
+port/linux/src/sdl_platform.c ed51f2a6ba671bdc 1  # platform
+port/linux/src/sdl_platform.c f75bec478b5e6a22 1  # platform
+port/linux/src/sdl_platform.c f83bacb7c0138060 1  # platform
+port/linux/src/sdl_platform.h bac4dae01c2fecf1 1  # platform
+port/linux/src/settings_rows.c 056e409dfd9ac72c 5  # platform
+port/linux/src/settings_rows.c 5870c2671f2c4ea8 5  # gap: anti-aliasing has four choices: no SMAA, supersampling or MSAA 8X on a phone's GPU
+port/linux/src/settings_rows.c 6e27457b7bdda1fd 3  # gap: Forge needs a controller: the touch controls have none of its buttons
+port/linux/src/settings_rows.c bac4dae01c2fecf1 1  # platform
+port/linux/src/settings_rows.c d397a75b9321e047 2  # platform
+port/linux/src/settings_rows.h 5870c2671f2c4ea8 1  # platform
+port/linux/src/settings_rows.h fd595027519160cc 1  # platform
+port/linux/src/spv3_installer.c 5870c2671f2c4ea8 1  # platform
+port/linux/src/spv3_installer.c 5ac97e48d7b336ef 1  # platform
+port/linux/src/steam_bridge_pipe.c 3a3579b013b0da92 4  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/steam_bridge_pipe.c a0d860e267514891 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/steam_client_bridge.c 056e409dfd9ac72c 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_client_bridge.c aa15516e4f509ebc 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/steam_content/sc_secret.c c6e155e3ec21574d 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_workshop.c 056e409dfd9ac72c 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_workshop.c d397a75b9321e047 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/touch_input.h 02c539012728f7e5 1  # platform
+port/linux/src/updater.c bac4dae01c2fecf1 1  # platform
+port/linux/src/vrr.c 3a134eee4a362bc8 1  # gap: Android owns the refresh rate
+port/linux/src/workshop_browser.c 04f08d45e67087ba 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/workshop_browser.c 926915a27b196593 4  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/workshop_browser.c f50f05f755917240 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/xbox_files.c 4310a397d6c63888 1  # gap: Halo 2 and Halo 3 need Halo's own maps on Android to start (LauncherActivity)
+port/linux/src/xbox_files.c bac4dae01c2fecf1 2  # platform
+port/linux/src/xbox_files.c bd46973bb04d006a 1  # platform
+port/linux/src/xbox_memory.c 5870c2671f2c4ea8 2  # platform
+port/linux/src/xbox_memory.c 9381c96a14e0aa70 1  # platform
+port/linux/src/xbox_memory.c a011980ce4808b00 1  # platform
+port/linux/src/xbox_memory.c d397a75b9321e047 1  # platform
+port/linux/src/xbox_textures.c 5870c2671f2c4ea8 3  # platform
+source/bungie_net/network/transport_address.c 53e5cb267835723f 1  # same
+source/bungie_net/network/transport_address.c 95cc661c2e43e30f 1  # same
+source/cseries/stack_walk_windows.c 5870c2671f2c4ea8 2  # platform
+source/cseries/xbox_address.h 056e409dfd9ac72c 1  # platform
+source/effects/material_effects.c 53e5cb267835723f 1  # same
+source/effects/material_effects.c 95cc661c2e43e30f 1  # same
+source/hs/hs.c 5870c2671f2c4ea8 2  # platform
+source/interface/ui_widget.c 45e2f0bb1f94e8a2 1  # platform
+source/math/random_math.c 53e5cb267835723f 1  # same
+source/math/random_math.c 95cc661c2e43e30f 1  # same
+source/memory/crc.c 53e5cb267835723f 1  # same
+source/memory/crc.c 95cc661c2e43e30f 1  # same
+source/objects/object_types.c 53e5cb267835723f 1  # same
+source/objects/object_types.c 95cc661c2e43e30f 1  # same
+source/rasterizer/rasterizer.c 53e5cb267835723f 1  # same
+source/rasterizer/rasterizer.c 95cc661c2e43e30f 1  # same
+source/text/unicode.c 53e5cb267835723f 1  # same
+source/text/unicode.c 95cc661c2e43e30f 1  # same

@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../../linux/game/mcc_host_memory.h"
+#include "../../../linux/include/game_state_tail.h"
 
 #define MCC_CHECKPOINT_PAYLOAD_LIMIT (8u + 8192u * 8u)
 #define MCC_CHECKPOINT_CAMPAIGN_BYTES MCC_CAMPAIGN_SNAPSHOT_V5_BYTES
@@ -32,7 +33,8 @@
 #include "../../../linux/game/mcc_checkpoint_footer.inl"
 #include "../../../linux/game/content_bytes.h"
 
-/* Reserve below every supported name/inventory slot, aligned for thread data. */
+/* Reserve below every supported name/inventory slot, aligned for thread data,
+ * and above the tail's head (game_state_tail.h: OpenSauce's, the nav points'). */
 void *mcc_checkpoint_script_storage(void *image, unsigned long used,
     unsigned long capacity, unsigned long bytes)
 {
@@ -40,7 +42,7 @@ void *mcc_checkpoint_script_storage(void *image, unsigned long used,
     unsigned long offset;
     if (!image || capacity<reserved || bytes>capacity-reserved) return NULL;
     offset=(capacity-reserved-bytes)&~15u;
-    return used<=offset ? (unsigned char *)image+offset : NULL;
+    return GAME_STATE_TAIL_HEAD(used)+GAME_STATE_TAIL_HEAD_BYTES<=offset ? (unsigned char *)image+offset : NULL;
 }
 
 static struct {
@@ -131,6 +133,8 @@ int mcc_checkpoint_prepare_encounters(struct tag_block const *block, void *threa
     bytes = squad_bytes + platoon_bytes;
     if (!bytes) return 1;
     image = game_state_port_cpu_region(&used, &capacity);
+    /* (and above the tail's head: game_state_tail.h) */
+    used = GAME_STATE_TAIL_HEAD(used) + GAME_STATE_TAIL_HEAD_BYTES;
     if (!image || !end || squads > SHORT_MAX || platoons > SHORT_MAX || used > capacity ||
         end < image + used || end > image + capacity || bytes > (unsigned long)(end - (image + used))) {
         error(_error_silent, "mcc: %ld squads and %ld platoons need %lu bytes below script threads",

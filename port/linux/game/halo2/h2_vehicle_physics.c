@@ -1,8 +1,13 @@
-/* Not yet confirmed against the original game. The rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* One rule here is checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and matches it: the rider thrown out of an upside-down
+vehicle, characters/bipeds.cpp:938 biped_tick_movement_and_animation
+@0xdd360 (k_inverted_exit_delay_seconds 0.55, bipeds.cpp:250, the seat's
+own time first). Righting a vehicle is h2_spec_play.c's FLIP_RULES
+(vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870). The
+other rules listed here are not yet checked against it; each is kept as it
+is until it is, or until it is observed - the real game (MCC, or the H2EK's
+tag test run as a program) against this port on the retail maps.
   - the force model: controls and steering, the Warthog's and the
         Ghost's, the engine and gears, the brakes, the contact counters, the
         friction and anti-gravity points, the step and its brake. Observe:
@@ -115,6 +120,11 @@ HALO_H2_VEHICLE_LOG: each driven vehicle's state every 5 ticks.
 #include "units/vehicle_datum.h"
 #include "models/model_animation_definitions.h"
 #include "h2_vehicle_physics.h"
+
+/* (h3_sound1.c: a Halo 3 vehicle's points touching - its rolling and grinding sounds) */
+boolean h3_level_direct_loaded(void);
+void h3_sound1_vehicle_contact(long vehicle_index, real_point3d const *point, long object_index, short material_index, short material_type,
+	real speed, real slip, boolean wheel);
 #include "h2_collision_damage.h"
 #include "h2_jolt_hull.h"
 
@@ -1119,6 +1129,17 @@ static boolean h2vp_friction(struct h2vp_vehicle *s, struct vehicle_datum const 
 						sliding ? "S" : "g", n->i, n->j, n->k, (unsigned long)contact.object_index);
 				}
 			}
+		}
+		/* (a touching wheel's rolling or grinding sound: its speed over the ground, its slip past its threshold) */
+		if (touching && h3_level_direct_loaded())
+		{
+			real_vector3d planar = velocity;
+			real slip = 0.0f;
+
+			h2vp_add_scaled(&planar, &contact.plane.n, -h2vp_dot(&velocity, &contact.plane.n));
+			slip = (real)sqrt(MAX(h2vp_dot(&planar, &planar) - h2vp_dot(&planar, &roll) * h2vp_dot(&planar, &roll), 0.0f));
+			h3_sound1_vehicle_contact(vehicle_index, &contact.point, contact.object_index, contact.material_index,
+				NONE, h2vp_length(&planar), MAX(slip - f->moving_velocity_difference, 0.0f), TRUE);
 		}
 		h2vp_apply(step, &radius, &force);
 		if (!touching || sliding)
@@ -2905,6 +2926,20 @@ boolean h2_vehicle_physics_update(
 				hull = TRUE;
 				s->hull_points++;
 				s->hull_mask |= 1UL << i;
+				/* (the hull touching: its rolling or grinding sound by the body's speed and
+				the point's own speed along the surface, as Halo 3's contacts tell them) */
+				if (h3_level_direct_loaded())
+				{
+					real_vector3d radius, sliding;
+
+					radius.i = mass_points[i].position.x - step.center.x;
+					radius.j = mass_points[i].position.y - step.center.y;
+					radius.k = mass_points[i].position.z - step.center.z;
+					h2vp_point_velocity(&step, &radius, &sliding);
+					h2vp_add_scaled(&sliding, &mass_points[i].ground_plane.n, -h2vp_dot(&sliding, &mass_points[i].ground_plane.n));
+					h3_sound1_vehicle_contact(vehicle_index, &mass_points[i].position, NONE, NONE, mass_points[i].ground_material_type,
+						h2vp_length(&step.velocity), h2vp_length(&sliding), FALSE);
+				}
 			}
 		}
 		if (rigid_hull)
@@ -3325,7 +3360,14 @@ boolean h2_vehicle_physics_impulse(
 /* (units.c) a rider getting in (entering TRUE: or boarding) or out of a
 Halo 2 force model's vehicle pushes it down at the rider: a
 velocity of the rider's mass over the vehicle's x dt x gravity x the
-vehicle's seat entrance or exit scale, at the rider's place */
+vehicle's seat entrance or exit scale, at the rider's place - but, as Halo 2
+has it, only a vehicle that itself has a parent (one riding another object)
+takes the push: a Ghost or a Warthog on the ground does not dip as a rider gets
+in or out, where this engine pushed every vehicle once.
+Halo 2: kirklandsig/halo2-decompiled vehicles/vehicle_seat_impulse.cpp:28
+biped_apply_vehicle_seat_impulse @0xe5300 ("if (vehicle->parent_index !=
+NONE)"); unchanged in the title updates (TU1 @0xe52e0, TU2 @0xe55c0, TU3
+@0xe6930) */
 void h2_vehicle_physics_rider_push(
 	long vehicle_index,
 	real_point3d const *at,
@@ -3336,8 +3378,11 @@ void h2_vehicle_physics_rider_push(
 	real factor, scale;
 	real_vector3d change;
 
-	if (!object || object->object.type != _object_type_vehicle || (d = h2vp_definition_of(object->definition_index)) == NULL)
+	if (!object || object->object.type != _object_type_vehicle || object->object.parent_object_index == NONE ||
+		(d = h2vp_definition_of(object->definition_index)) == NULL)
+	{
 		return;
+	}
 	factor = entering ? d->seat_entrance_scale : d->seat_exit_scale;
 	if (factor <= 0.0f || d->rider_mass <= 0.0f)
 		return;

@@ -1411,6 +1411,25 @@
       "name": "pack"
     }
   ],
+  "project_ark_map_identity": {
+    "description": "a Project Ark (Halo 2 and Halo 3) host's map identity in the game record (services.md, Content checks for Project Ark). The map version: bits 28 to 30 the files' kind, bit 31 a custom map, bits 12 to 27 16 bits of the map's digest, bits 0 to 11 12 of shared.map's; 0 from an older host. A custom map's whole identity follows its name in the record's map name, bytes 64 to 127, every number little-endian",
+    "kinds": [
+      { "value": 1, "key": "xbox", "meaning": "the Xbox's files (Halo 2)" },
+      { "value": 2, "key": "mcc", "meaning": "MCC's files" },
+      { "value": 3, "key": "xbox360", "meaning": "the Xbox 360's files (Halo 3)" }
+    ],
+    "custom_bit": "0x80000000",
+    "custom_tail": [
+      { "offset": 0, "size": 2, "name": "mark", "meaning": "\"CM\"" },
+      { "offset": 2, "size": 1, "name": "layout", "meaning": "1" },
+      { "offset": 3, "size": 1, "name": "title", "meaning": "2 (Halo 2) or 3 (Halo 3)" },
+      { "offset": 4, "size": 8, "name": "workshop_id", "meaning": "the package's Workshop item; 0 for a map with no package" },
+      { "offset": 12, "size": 6, "name": "mod_version", "meaning": "ModVersion: major, minor, patch, 2 bytes each; 0 with no package" },
+      { "offset": 18, "size": 2, "name": "zero", "meaning": "0" },
+      { "offset": 20, "size": 32, "name": "digest", "meaning": "SHA-256 of \"MCC custom map 1\", the file's size (8 bytes), every byte of the .map file and its package metadata digest: SHA-256 of \"MCC package metadata 1\", then ModInfo.json and the map's JSON sorted by lowercase path, each as its path, a zero byte, its length (4 bytes) and its bytes; all zeros with no package" },
+      { "offset": 52, "size": 12, "name": "zero", "meaning": "0" }
+    ]
+  },
   "host_rules_flags": [
     {
       "value": 1,

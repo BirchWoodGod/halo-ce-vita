@@ -3694,7 +3694,7 @@ static boolean ai_conversation_find_participant(
 							rejection_counts[slot_index]);
 					}
 				}
-				console_printf(FALSE, reason_string);
+				console_printf(FALSE, "%s", reason_string); /* port: never a format */
 			}
 		}
 	}
@@ -3830,7 +3830,7 @@ void ai_communication_started(
 					csstrcat(string, temporary);
 				}
 
-				console_printf(FALSE, string);
+				console_printf(FALSE, "%s", string); /* port: the names are the map's, never a format */
 			}
 
 			if (ai_debug.print_speech)
@@ -4642,7 +4642,7 @@ static long ai_communication_find_actor_to_reply_to_player(
 		if (ai_debug.print_communication &&
 			!communication_not_focused)
 		{
-			error(2, debug_string);
+			error(2, "%s", debug_string); /* port: never a format */
 		}
 	}
 
@@ -4993,7 +4993,7 @@ void ai_communication_finished(
 			ai_debug.print_communication &&
 			!communication_not_focused)
 		{
-			error(2, debug_string);
+			error(2, "%s", debug_string); /* port: never a format */
 		}
 	}
 
@@ -6208,7 +6208,7 @@ void ai_communication_event(
 		if (ai_debug.print_communication)
 		{
 			csstrcat(debug_string, "DISABLED");
-			error(2, debug_string);
+			error(2, "%s", debug_string); /* port: never a format */
 		}
 		return;
 	}
@@ -7215,7 +7215,7 @@ void ai_communication_event(
 					dialogue_get_vocalization_name(selected_possibility->vocalization_type, TRUE))));
 			if (!suppress_output)
 			{
-				error(2, debug_string);
+				error(2, "%s", debug_string); /* port: never a format */
 			}
 		}
 	}
@@ -7232,7 +7232,7 @@ void ai_communication_event(
 			csstrcat(debug_string, "NONE");
 			if (!suppress_output)
 			{
-				error(2, debug_string);
+				error(2, "%s", debug_string); /* port: never a format */
 			}
 		}
 	}

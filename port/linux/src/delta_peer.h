@@ -1620,6 +1620,12 @@ certificate, offline too; else the machine's player by its checked card,
 bound to the host in an internet game, unbound counting on system link).
 1 staff, 0 not */
 int delta_peer_game_player_staff(int machine_index, int local_player, int own);
+/* account grants (CGRT, docs/delta/link.md): a local player's grant for a
+title (3 Halo 3; 0 the account's own roles) that came with this copy's
+certificate, for the account its Halo profile proves as, checked against
+the home network's root keys (offline too): 1 with its unlock and role bits,
+0 none */
+int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time
