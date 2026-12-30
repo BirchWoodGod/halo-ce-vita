@@ -2485,7 +2485,7 @@ vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870: k_flip_timeout
 2.0, k_flip_upright_threshold 0.9, k_flip_strength 0.3 at vehicles.cpp:297-310): the action button
 offers a flip for any overturned vehicle (overturned as this engine
 already tests it, from the globals' flipping angle) that is not already
-flipping and is not carried by another object, driver or not, when the
+flipping, has no driver and is not carried by another object, when the
 player's bounding sphere is within 0.2 wu of touching the vehicle's. The
 flip is the same spin as this engine's (0.3 of the tag's flipping
 angular velocity, about the side or forward axis by the approach), but
