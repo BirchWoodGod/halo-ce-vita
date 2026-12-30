@@ -4168,7 +4168,7 @@ static void player_set_action_result(
 			&object_get(player->action_object_index)->object.position;
 		new_position = &object_get(object_index)->object.position;
 		set_action = distance3d(unit_position, current_position) >
-			distance3d(unit_position, new_position);
+			distance3d(unit_position, new_position); HALO2(if (action_result == _player_action_result_enter_vehicle || action_result == _player_action_result_evict_from_vehicle) { boolean h3_level_direct_loaded(void); boolean h3_gameplay_seat_vehicle_nearer(long, long, long, boolean *); if (h3_level_direct_loaded()) h3_gameplay_seat_vehicle_nearer(player->unit_index, object_index, player->action_object_index, &set_action); /* (port: on a Halo 3 level, of two vehicles offering a seat the one with the lower aim score wins - h3_gameplay.c) */ })
 	}
 	else if (action_result > player->action_result)
 	{
