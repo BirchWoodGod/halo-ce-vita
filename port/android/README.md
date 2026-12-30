@@ -66,7 +66,9 @@ later) are supported.
 Releases and nightlies write a crash report as the Linux build does (refer
 to "Crash reports" in [port/linux/README.md](../linux/README.md#crash-reports)),
 and Android's own tombstone is still made. A crash report gives addresses in
-`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
+`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/symbols/arm64-v8a/libmain.so 0x<offset>`
+(the library as linked; the app's copy in `build/android64/jniLibs` is stripped of its debug information, which makes the
+APK about 36 MB smaller and the installed app about 115 MB smaller).
 
 ## Game data
 
