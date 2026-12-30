@@ -18,6 +18,7 @@ static const char *const folder_names[k_port_folder_count] = {
 	"screenshots",
 	"clips",
 	"forge",
+	"films",
 };
 
 static int is_set(const char *value)
@@ -45,7 +46,7 @@ const char *port_folder_name(enum port_folder folder)
 int port_folder_in_save_root(enum port_folder folder)
 {
 	return folder == _port_folder_cache || folder == _port_folder_private || folder == _port_folder_gametypes ||
-		folder == _port_folder_forge;
+		folder == _port_folder_forge || folder == _port_folder_films;
 }
 
 int port_folder_path(enum port_folder folder, const char *override, const char *data_root, const char *save_root,
