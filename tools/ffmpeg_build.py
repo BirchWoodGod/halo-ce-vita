@@ -230,7 +230,10 @@ def main():
                  f"--prefix={msys_path(root / 'out') if windows else root / 'out'}",
                  f"--target-os={target_os}", f"--arch={arch}", "--enable-cross-compile",
                  f"--cc={compiler}",
-                 "--extra-cflags=" + " ".join(target + abi + sysroot_flags),
+                 # (-ffp-contract=off: no multiply and add fused into one rounding where the CPU has the instruction -
+                 # clang does so by default on arm64, an x86-64 baseline has none -, so the decoders' floats, and the
+                 # Vita's sound packs made from them, are the same bytes on every computer)
+                 "--extra-cflags=" + " ".join(target + abi + sysroot_flags + ["-ffp-contract=off"]),
                  "--extra-ldflags=" + " ".join(target + link_flags + sysroot_flags),
                  *windows_tools,
                  # (FreeBSD has no gcc: its own cc builds configure's host tools)

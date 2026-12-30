@@ -14,6 +14,7 @@ on:
     paths:
       - .github/workflows/vita-setup-tool.yml
       - tools/ci_build.py
+      - tools/ffmpeg_build.py
       - port/linux/src/launcher.c
       - port/linux/src/sdl_platform.c
       - port/linux/src/vita_wizard*
