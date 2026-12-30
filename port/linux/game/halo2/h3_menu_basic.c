@@ -225,7 +225,13 @@ enum
 	NUMBER_OF_BASIC_LOBBY_ROWS,
 
 	/* (the stock maps and map packs', then the Workshop's: workshop_map_list.h) */
-	BASIC_MAXIMUM_MAPS = 64 + WORKSHOP_MAP_LIST_MOST,
+#if defined(HALO_VITA)
+	/* (the Vita lists no Workshop maps: one row's room, 250 KB less of its static memory) */
+	BASIC_WORKSHOP_MOST = 1,
+#else
+	BASIC_WORKSHOP_MOST = WORKSHOP_MAP_LIST_MOST,
+#endif
+	BASIC_MAXIMUM_MAPS = 64 + BASIC_WORKSHOP_MOST,
 	BASIC_LISTED_GAMES = 9,
 	BASIC_ONLINE_GAMES = 32,
 	BASIC_ROWS_SHOWN = 12,
@@ -359,7 +365,7 @@ struct basic_map
 };
 
 /* (port) the installed Workshop maps the game can play, listed after the others (maps_read) */
-static struct workshop_map_entry basic_workshop[WORKSHOP_MAP_LIST_MOST];
+static struct workshop_map_entry basic_workshop[BASIC_WORKSHOP_MOST];
 
 static struct
 {
@@ -661,7 +667,7 @@ static void utf8_copy(char *out, size_t size, char const *text)
 can't play and their authors' opted out left out) */
 static void workshop_maps_add(void)
 {
-	int count = halo2_mode_workshop_maps(3, basic_workshop, WORKSHOP_MAP_LIST_MOST), k;
+	int count = halo2_mode_workshop_maps(3, basic_workshop, BASIC_WORKSHOP_MOST), k;
 
 	for (k = 0; k < count && basic.map_count < BASIC_MAXIMUM_MAPS; k++)
 	{
