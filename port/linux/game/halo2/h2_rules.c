@@ -2992,7 +2992,11 @@ TU2 @0x2bcf60, TU3 @0x2c2f30) */
 long h2_rules_oddball_spawn_delay(
 	long ticks)
 {
-	return h2_rules_level() ? 1 : ticks;
+	if (!h2_rules_level())
+		return ticks;
+	if (getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: a ball's spawn in 1 tick (the variant's delay %ld ticks)", (long)game_time_get(), ticks);
+	return 1;
 }
 
 /* a player's speed as Halo 2 moves it toward his game type's: down to it at
