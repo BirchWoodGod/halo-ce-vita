@@ -63,6 +63,8 @@ title with or without Delta Peer's identity) */
 #include "network_service.h"
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/delta_services.h"
+#include "delta_services/delta_config_files.h"
 #include "delta_services/delta_presence.h"
 #include "delta_services/adapters/delta_adapters.h"
 
@@ -4769,6 +4771,22 @@ static void match_keep(const struct social_match *read)
 		}
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
+	}
+	/* (each playlist's name in the player's language, when the title's game
+	files name it: playlists.json, delta_config_files.h) */
+	{
+		int index;
+
+		for (index = 0; index < kept.playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+		{
+			char name[SOCIAL_MATCH_NAME_SIZE];
+
+			if (delta_config_playlist_text(title_current(), kept.playlists[index].id, name, (int)sizeof(name), NULL,
+				0) == DELTA_SERVICE_OK)
+			{
+				memcpy(kept.playlists[index].name, name, sizeof(name));
+			}
+		}
 	}
 	/* (the seat is browser.c's own ask's, not /v1/match's) */
 	kept.seat = seat;
