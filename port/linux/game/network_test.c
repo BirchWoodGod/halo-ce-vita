@@ -1520,7 +1520,16 @@ static void network_test_vehicle_approach(
 		/* (the same vehicle on every machine: the lowest index) */
 		real distance = (real)DATUM_INDEX_TO_ABSOLUTE_INDEX(vehicles.index);
 
+		short seat_index;
+		boolean drivable = FALSE;
+
 		if (vehicle->unit.driver_object_index != NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
+			continue;
+		/* (one with a driver's seat: a turret's gunner is no driver - Containment's turrets, the lowest
+		indexes there, left the test with "no vehicle" beside its Warthogs and Banshees) */
+		for (seat_index = 0; seat_index < unit_definition_get(object_get(vehicles.index)->definition_index)->unit.seats.count && !drivable; seat_index++)
+			drivable = unit_seat_is_driver(vehicles.index, seat_index);
+		if (!drivable)
 			continue;
 		if (nearest_index == NONE || distance < nearest_distance)
 		{
