@@ -1324,6 +1324,34 @@ the site.
   0.12 ms a frame on an Apple M4 (0.6% of a core while talking), decoding
   about 0.015 ms a frame for each speaker heard.
 
+## Party voice
+
+Voice between the members of a Delta party outside a game, over
+`party_voice` (bit 35). Its numbers are held: the rules are built
+(`port/linux/src/party_voice_rules.h`), and nothing sends these messages
+yet. Their layouts are added here with the mesh that sends them, behind
+`audio.party_voice` (off unless the player turns it on).
+
+- **A full mesh.** Every member links to every other member who listens.
+  Frames are encrypted end to end with the party's voice key, which the
+  site gives its members.
+- **Direct first.** Each pair tries the direct way first. With no answer
+  in 3 seconds, or when either side's network can't take a direct link,
+  that pair goes through the relay with a short-lived ticket from the
+  site. A relayed pair tries direct again every minute.
+- **One voice once.** While everyone who talks is in the same Delta game,
+  that game's PARTY channel ([Voice](#voice)) carries them, and party
+  voice pauses.
+- **Big parties.** Past 6 members the bitrate steps down (24 to 16 kbit/s,
+  lower if needed) and at most 4 talk at once, so a talker's upload stays
+  under 400 kbit/s.
+
+| Type | Name | Way | Carries |
+| --- | --- | --- | --- |
+| 50 | PARTY_VOICE_HELLO | either | a member's offer of a link to another member (held) |
+| 51 | PARTY_VOICE_FRAME | either | one encrypted Opus frame (held) |
+| 52 | PARTY_VOICE_BYE | either | a link's end (held) |
+
 ## Party teams
 
 A party (the Delta Guide's PARTY: up to 8 players who follow their leader into

@@ -14,6 +14,7 @@ instead (`display.high_res_font`, from `data/fonts/` beside the maps).
 | `CyborgInterfaceGothic-Regular.ttf` | `ui\large_ui`, `ui\interstate`, `ui\small_ui`, our own screens' text, Chupathingy's loading picture, and the titles when `display.title_font` is `"cyborg"` (`port/assets/titles_cyborg`) | Cyborg Interface Gothic by fizzy (below) |
 | `ChupathingyTitles-Regular.ttf` | the menus' titles, as pictures (`port/assets/titles`), and our own screens' titles: `display.title_font = "classic"`, the default | Chupathingy Titles: Halo Classic Title, its vertical metrics set for this project (`tools/title_font.py`) |
 | `classic_title.ttf` | (Chupathingy Titles' source) | Halo Classic Title by Aaron Summers, unmodified |
+| `SairaSemiCondensed-Medium.ttf`, `SairaSemiCondensed-Regular.ttf` | Halo 3 mode's own front end in the Online menu style (`port/linux/game/halo3/h3_front_screens.inc`): Medium for titles, Regular for rows | Saira Semi Condensed by Omnibus-Type (The Saira Project Authors), SIL Open Font License 1.1 with the reserved font name "Saira" (`SairaSemiCondensed-OFL.txt`), unmodified; the faces the owner's Halo CE Vita uses for its Online menu style |
 | `Hack-Bold.ttf` | the console's text (`terminal.c`), the `"console"` role in `fonts.json`: never a player's font | Hack 3.003 by Source Foundry, Bold, unmodified (below) |
 | `Overpass-900.ttf` | (drew the large tags until 0.8.0) | Overpass, weight 900 (Black) |
 | `Overpass-750.ttf` | (drew `ui\small_ui` until 0.8.0) | Overpass, weight 750 |

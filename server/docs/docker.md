@@ -73,7 +73,7 @@ players can't reach a server there.
    to the container, type `sv_link`, and open the link it prints, signed in
    ([Moderation](moderation.md#the-link-to-the-chupathingy-site-optional)).
    Or sign in at
-   [stats.chupathingy.org/servers/link](https://stats.chupathingy.org/servers/link)
+   [chupathingy.org/account/servers/add](https://chupathingy.org/account/servers/add)
    and enter the code. Ctrl+P then Ctrl+Q leaves the console without
    stopping the server.
 

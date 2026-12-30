@@ -167,6 +167,7 @@ network_test_update, which does nothing there */
 #include "mcc_grenades.h"
 #endif
 #include "network_distributed.h"
+#include "chat.h" /* HALO_NETWORK_TEST_SAY's lines */
 #include "devices/device_definitions.h"
 #include "units/bipeds.h"
 #include "units/units.h"
@@ -262,6 +263,11 @@ static struct
 	short map_entry;
 	real postgame_seconds;
 	boolean game_over;
+	/* HALO_NETWORK_TEST_SAY's lines ("20:!1;45:!yes": the seconds since the
+	test began, then the line, said to everyone), the seconds so far, and
+	where the next is in the list */
+	real say_seconds;
+	long say_next;
 	real start_delay;
 	real menu_seconds;
 	boolean set_up;
@@ -2746,6 +2752,44 @@ static boolean network_test_join_game(void)
 	return TRUE;
 }
 
+/* HALO_NETWORK_TEST_SAY's next line, once its time has come (a joining
+copy's: the tests of the server's chat votes, tools/test_server_votes_loopback.py) */
+static void network_test_say(
+	real seconds)
+{
+	char const *list = getenv("HALO_NETWORK_TEST_SAY");
+	char line[128];
+	long at;
+	long length;
+	char const *colon;
+	char const *end;
+
+	if (!list || !list[network_test.say_next])
+		return;
+	network_test.say_seconds += seconds;
+	at = atol(list + network_test.say_next);
+	if ((real)at > network_test.say_seconds)
+		return;
+	colon = strchr(list + network_test.say_next, ':');
+	if (!colon)
+	{
+		network_test.say_next = (long)strlen(list);
+		return;
+	}
+	end = strchr(colon + 1, ';');
+	length = end ? (long)(end - colon - 1) : (long)strlen(colon + 1);
+	if (length > (long)sizeof(line) - 1)
+		length = (long)sizeof(line) - 1;
+	csmemcpy(line, colon + 1, (size_t)length);
+	line[length] = 0;
+	network_test.say_next = end ? (long)(end - list + 1) : (long)strlen(list);
+	if (line[0])
+	{
+		platform_log("network test: says %s", line);
+		chat_test_say(line);
+	}
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -2757,6 +2801,8 @@ void network_test_update(
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)
 		return;
+	if (network_test.mode == _network_test_join)
+		network_test_say(seconds);
 #ifdef HALO_GAME_BROWSER
 	network_test_password();
 #endif

@@ -60,8 +60,8 @@ skin's words' height below the one before.
 #include "h2_emblem.h"
 #include "h2_nameplate.h"
 #include "player_models.h"
-#include "title_profile.h"
-#include "appearance_sync.h"
+#include "../title_profile.h"
+#include "../appearance_sync.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/ui_widget.h"
@@ -114,6 +114,8 @@ skin's words' height below the one before.
 #include "h2_voice.h"
 
 void browser_presence_activity(int title, int activity, int lobby);
+void browser_presence_detail(int title, char const *members);
+void browser_presence_voice(int on);
 #include "units/units.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
@@ -7003,6 +7005,15 @@ static void h2_menu_social_friend_rows(struct h2_menu_file_screen *shown, long *
 	{
 		snprintf(id, sizeof(id), "friend:%s", found > 0 ? friends[k].handle : "");
 		h2_menu_social_row(shown, count, id, friends[k].name, friends[k].status);
+		/* (Halo 2's voice flag: a friend online with voice chat on) */
+		if (found > 0 && (friends[k].flags & DELTA_FRIEND_VOICE))
+		{
+			char *line = shown->descriptions[*count - 1];
+			size_t length = strlen(line);
+
+			snprintf(line + length, sizeof(shown->descriptions[0]) - length, "%s%s", line[0] ? " \xC2\xB7 " : "",
+				h2_menu_words("Voice"));
+		}
 		/* (their party, if it takes this player - h2_party.c) */
 		if (found > 0)
 			h2_party_friend_line(friends[k].handle, shown->descriptions[*count - 1], (int)sizeof(shown->descriptions[0]));
@@ -7529,6 +7540,30 @@ static void h2_menu_presence_update(void)
 		activity = DELTA_ACTIVITY_MENUS;
 	if (activity == DELTA_ACTIVITY_CUSTOM && global_network_game_server_get())
 		lobby = h2_menu_social.lobby_privacy;
+	/* (and what more, as keys, Halo 3's way - online_rich_presence.cpp's
+	stage and difficulty: the campaign's difficulty, a playlist's lobby or
+	game. Halo 2's own presence said only the state and lobby,
+	online_logon.cpp:online_presence_build. Only with debug.presence_detail
+	until it is checked) */
+	{
+		struct delta_presence_detail detail;
+		char members[DELTA_PRESENCE_DETAIL_SIZE] = "";
+
+		csmemset(&detail, 0, sizeof(detail));
+		if (config_boolean("debug.presence_detail"))
+		{
+			if (activity == DELTA_ACTIVITY_CAMPAIGN)
+				detail.difficulty = delta_presence_difficulty_key(h2_menu.difficulty);
+			else if (activity == DELTA_ACTIVITY_MATCHMAKING)
+				detail.stage = game_in_progress() && !h2_menu_scene() ? "playing" : "lobby";
+			if (delta_presence_detail_fields(members, (int)sizeof(members), TITLE_HALO2, &detail) < 0)
+				members[0] = 0;
+		}
+		browser_presence_detail(TITLE_HALO2, members);
+	}
+	/* (and the voice flag friends see: Halo 2 set it while its player could
+	talk - player_slot_state.cpp, voice_port_can_talk) */
+	browser_presence_voice(h2_voice_on());
 	browser_presence_activity(TITLE_HALO2, activity, lobby);
 }
 

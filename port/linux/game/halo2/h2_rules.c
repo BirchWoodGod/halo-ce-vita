@@ -2810,7 +2810,21 @@ static boolean h2_rules_variant_stock(
 	variant of this engine each stands for, its score to win (Slayer and
 	Juggernaut kills, CTF captures; King and Oddball this engine's minutes,
 	MCC's seconds / 60), respawn and suicide penalty in seconds. MCC's round
-	time limit is 0 (none) in every one */
+	time limit is 0 (none) in every one.
+	The Xbox's built-in variants are the same in every value here. Kirk's
+	decomp: ui_game_variant_build_default @0x1489b5
+	(menus_and_screens/ui_definition.cpp:95) lays the game variant settings
+	tag's per-game-type defaults over variant_defaults_initialize's, and
+	game_variant_settings_add_presets @0x149f88
+	(game_rules/game_variant_presets.cpp:17) lays each preset over those.
+	The tag in the Xbox disc's mainmenu.map
+	(multiplayer\game_variant_settings\multiplayer_game_settings, read with
+	tools/h2_variant_presets.py) gives: no round time limit in any game type
+	(the code's 480 s is never seen); Slayer 25, 5 s, 5 s; Team Slayer 50;
+	Multi Flag CTF 3, 10 s, 10 s; King 120 s, Crazy King's hill moving
+	every 60 s, Team King 60 s with 10 s respawn and the hill still; Oddball
+	120 s, Team Ball 10 s respawn; 2 on 1 (the first Juggernaut) 15, 5 s,
+	5 s */
 	static struct
 	{
 		struct game_variant *(*build)(struct game_variant *variant);
@@ -2876,6 +2890,11 @@ static boolean h2_rules_variant_stock_apply(
 	variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
 	variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
 	/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+	the Xbox's too: the code's default is 2, fast, 1.5 times
+	(k_variant_default_juggernaut_speed, game_variant_validation.h:120;
+	c_juggernaut_engine::get_player_speed_multiplier @0x1924c0), but the
+	mainmenu.map tag's Juggernaut defaults set setting 96 (the mode
+	parameter, game_variant_fields.cpp:568) to 1 for every Juggernaut.
 	Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
 	HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
 	if (build == build_game_variant_juggernaut &&
@@ -2888,7 +2907,8 @@ static boolean h2_rules_variant_stock_apply(
 	if (variant->game_engine_index == game_engine_ctf)
 		variant->game_engine_variant.ctf.flag_must_reset = TRUE;
 	/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
-	is all game; Halo CE's Team King moves it every minute, as Crazy King
+	is all game, as the Xbox's mainmenu.map King defaults have it (moving
+	hill 0, Team King's preset leaves it); Halo CE's Team King moves it every minute, as Crazy King
 	does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
 	Halo CE) */
 	if (build == build_game_variant_team_king &&
@@ -2900,7 +2920,9 @@ static boolean h2_rules_variant_stock_apply(
 short h2_rules_time_limit(
 	short options_time_limit)
 {
-	/* (MCC's default variants have none: the options') */
+	/* (MCC's default variants have none, nor do the Xbox's built-in ones:
+	mainmenu.map's defaults set round time limit 0, over the code's 480 s:
+	the options') */
 	return options_time_limit;
 }
 

@@ -167,7 +167,11 @@ def test_steam_net_fuzz(tmp_path):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--live":
         out = Path(sys.argv[2])
-        build(compiler(), [TESTS / "steam_content_live.c"], out / "steam_content_live", out / "objects", [])
+        # (the QR drawn in the terminal; the Keychain's entry under the tool's
+        # own service, never the game's)
+        build(compiler(), [TESTS / "steam_content_live.c", THIRD / "qrcodegen" / "qrcodegen.c"],
+              out / "steam_content_live", out / "objects",
+              [f"-I{THIRD / 'qrcodegen'}", '-DSC_SECRET_SERVICE="Chupathingy Steam link (test tool)"'])
         print(out / "steam_content_live")
     else:
         print(__doc__)
