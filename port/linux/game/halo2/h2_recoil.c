@@ -142,7 +142,8 @@ H2_ALIGN void h2_recoil_update(long weapon_index, short trigger_index, boolean f
 weapon's spread (this engine's trigger error, 0 to 1 between the barrel's two
 angles) and its recoil fraction, as Halo 2's barrel moves them: both rise only
 while the barrel fires - a tick it shoots, and a tick it is in its burst or its
-automatic fire (this engine's spewing trigger) - and fall every other tick,
+automatic fire (this engine's spewing trigger, or an automatic one held
+between its rounds: "spewing" here) - and fall every other tick,
 recovery included, the recoil only while the spread is above 0. The spread's
 rise and fall rates are blended toward the barrel's dual wield ones by the
 weapon's dual blend (h2_spec_play.c: 1 just after the other hand fired, 0 once
