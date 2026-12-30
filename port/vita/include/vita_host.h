@@ -190,6 +190,9 @@ unsigned long vita_movie_detect_pitch(const unsigned char *luma, unsigned long r
 #define VITA_BUTTON_LEFT 0x00000080UL
 #define VITA_BUTTON_L 0x00000100UL
 #define VITA_BUTTON_R 0x00000200UL
+/* (a paired DualShock's bumpers, where they are kept apart from its triggers, which are L and R: vita_ctrl_ports.h) */
+#define VITA_BUTTON_L1 0x00000400UL
+#define VITA_BUTTON_R1 0x00000800UL
 #define VITA_BUTTON_TRIANGLE 0x00001000UL
 #define VITA_BUTTON_CIRCLE 0x00002000UL
 #define VITA_BUTTON_CROSS 0x00004000UL
@@ -199,6 +202,10 @@ struct vita_host_pad
 {
 	unsigned long buttons;
 	unsigned char lx, ly, rx, ry;
+	/* the buttons with a paired controller's bumpers kept apart (VITA_BUTTON_L1 and R1; `buttons` has them as L
+	and R), and whether a paired controller is the one being played (vita_ctrl_ports.h) */
+	unsigned long full;
+	int paired;
 	/* the touch zones held (a bit per VITA_ZONE_*, vita_controls.h) */
 	unsigned long touch;
 	/* the angles the Vita turned since the last read (radians about its x,
@@ -219,6 +226,9 @@ extern struct vita_test_pad_hold vita_test_pad_hold;
 "own", for split screen): player 1 to 3, the second to the fourth, as the
 last vita_host_pad_read found it; 0 if that player has none */
 int vita_host_player_pad_read(int player, struct vita_host_pad *pad);
+/* the game whose buttons are in force (vita_controls.h's VITA_GAME_*: 0 Halo), for the settings' Stick centre,
+whose default learns the sticks' rest in Halo 2 and Halo 3 only */
+void vita_host_pad_game(int game);
 /* the front screen's fingers of the last vita_host_pad_read (the screen's
 pixels), for the menus' pointer; how many */
 struct vita_touch_contact;
