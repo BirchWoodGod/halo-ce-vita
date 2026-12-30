@@ -33,7 +33,6 @@ list.
 | SPV3 online co-op (`network.opensauce_coop`) | Experimental on the desktop, untested on Android | To test |
 | A mouse pointer in the menus | The menus take touch, a controller and a keyboard | To do |
 | Shadowrun mode | Not offered on Android | Later |
-| The stats sample's CPU and memory numbers | Not read on Android | To do |
 
 ## Different on purpose
 

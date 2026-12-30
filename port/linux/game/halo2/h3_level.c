@@ -29271,7 +29271,8 @@ damage 0x28, stun 0x2C, recharge time 0x30): read here, written into the
 cyborg's collision model (h3_gameplay.c says how they were checked against
 the disc in Xenia). The players' Elite's (elite) from his own biped's and
 model's. HALO_H3_PLAYER_RULES=0: Halo CE's, as before. */
-H3_ALIGN static void player_rules_write(struct build *build, struct region *tags, unsigned long instances, long biped, boolean elite)
+H3_ALIGN static void player_rules_write(struct build *build, struct region *tags, unsigned long instances, long biped, boolean elite,
+	long own_bipd)
 {
 	static char const *const spartans[] =
 	{
@@ -29294,7 +29295,10 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 
 	if (biped == NONE || (getenv("HALO_H3_PLAYER_RULES") && !atoi(getenv("HALO_H3_PLAYER_RULES"))))
 		return;
-	for (i = 0; i < model_count && model == NONE; i++)
+	/* (a co-op player's body: its own biped's model and biped) */
+	if (own_bipd != NONE && h3_cache_tag_get(build->cache, own_bipd, &t) && t.address)
+		model = h3_cache_reference(build->cache, t.address + 0x34);
+	for (i = 0; own_bipd == NONE && i < model_count && model == NONE; i++)
 		model = h3_cache_find_tag(build->cache, 0x686C6D74UL, models[i]);
 	if (model == NONE || !h3_cache_tag_get(build->cache, model, &t) || !t.address ||
 		!h3_cache_block(build->cache, t.address + damage_info, 0xA4, &count, &info) || count < 1)
@@ -29326,7 +29330,9 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 		struct h3_cache_tag b;
 		long tag = NONE;
 
-		for (i = 0; i < model_count && tag == NONE; i++)
+		if (own_bipd != NONE)
+			tag = own_bipd;
+		for (i = 0; own_bipd == NONE && i < model_count && tag == NONE; i++)
 			tag = h3_cache_find_tag(build->cache, 0x62697064UL, models[i]);
 		if (tag != NONE && h3_cache_tag_get(build->cache, tag, &b) && b.address && !(getenv("HALO_H3_PLAYER_BIPED") && !atoi(getenv("HALO_H3_PLAYER_BIPED"))))
 		{
@@ -31839,12 +31845,24 @@ part_sandbox_done:
 				cyborg_mp != NONE ? "cyborg_mp" : "(no cyborg_mp biped: nothing)");
 		}
 		/* the player's Halo 3 damage rules */
-		player_rules_write(build, &tags, instances, cyborg_mp, FALSE);
+		player_rules_write(build, &tags, instances, cyborg_mp, FALSE, NONE);
 		player_shield_write(build, &tags, instances, scene_pack_find(kit, 'spla', "characters\\cyborg\\shaders\\shield hit"));
 		if (sandbox)
 			h3_sandbox_players_graph(sandbox, &tags, instances, sandbox_first);
 		if (h3_sandbox_elite_biped(sandbox) != NONE)
-			player_rules_write(build, &tags, instances, sandbox_first + h3_sandbox_elite_biped(sandbox), TRUE);
+			player_rules_write(build, &tags, instances, sandbox_first + h3_sandbox_elite_biped(sandbox), TRUE, NONE);
+		/* (the co-op players' bodies: their own bipeds' and models' rules) */
+		{
+			short k;
+
+			for (k = 0; sandbox && k < 2; k++)
+			{
+				long own = NONE, body = h3_sandbox_coop_body(sandbox, k, &own);
+
+				if (body != NONE)
+					player_rules_write(build, &tags, instances, sandbox_first + body, FALSE, own);
+			}
+		}
 
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))
@@ -32966,6 +32984,7 @@ the frame pass's exposure is set by frames that lack them.
 HALO_H3_NATIVE_WARM=0: not asked */
 H3_ALIGN void h3_level_native_bitmaps_warm(void)
 {
+	h3_level_parts_loaded();
 	char const *setting = getenv("HALO_H3_NATIVE_WARM");
 	long i, asked = 0;
 
@@ -32977,8 +32996,12 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 	}
 	/* (a structure BSP switched to in play - a mission made in parts -: not
 	asked - the records of the parts before name tag indices the part in
-	has now -, its textures read as they are drawn) */
-	if (parts.on && parts.objects_made > 0)
+	has now -, its textures read as they are drawn. Known by a part put in,
+	not only by the first part's objects made: a network co-op joiner makes
+	none of them, so at its first switch every record was asked again and
+	one of the part before named a sound's tag now - "expected tag group
+	'bitm' but got 'soso'", the joiner halted, The Storm with MCC files) */
+	if (parts.on && (parts.objects_made > 0 || parts.put_ins > 0))
 		return;
 	for (i = 0; i < native.count; i++)
 	{

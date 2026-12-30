@@ -209,7 +209,7 @@ static char const *const video_interface[] =
 	"display.menus", "display.title_font", "display.high_res_text", "display.high_res_hud", "display.hud_safe_zone",
 	"display.mcc_hud_safe_zone", "display.console_style", "input.button_style", "input.button_look",
 	"input.hud_buttons", "display.player_names", "display.player_name_scale", "display.scoreboard_team_layout",
-	"display.scoreboard_background", "display.scoreboard_icons", "display.auto_scoreboard", "display.simple_colors",
+	"display.scoreboard_background", "display.coop_scoreboard_stats", "display.scoreboard_icons", "display.auto_scoreboard", "display.simple_colors",
 	"display.powerup_timers", "display.match_timer", NULL
 };
 static char const *const video_hdr[] =

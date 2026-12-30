@@ -459,6 +459,10 @@ enum
 	LONG_NETWORK_FRAME_MILLISECONDS = 2000,
 };
 
+/* port: this frame's time since the last frame of a network game, when it
+was LONG_NETWORK_FRAME_MILLISECONDS or more (0 otherwise) */
+static unsigned long network_frame_gap_milliseconds;
+
 /* ---------- macros */
 
 /* ---------- structures */
@@ -750,6 +754,8 @@ void map_share_update(void);
 #ifdef HALO_HOST_MAP_DOWNLOADS
 void browser_screen_host_download_update(void);
 #endif
+/* port/linux/game/browser_screen.c */
+void browser_screen_host_lost(unsigned long stalled_milliseconds);
 #endif
 #ifdef HALO_PORT_CHAT
 void chat_update(void);
@@ -2766,6 +2772,8 @@ static boolean main_coop_host_revert(
 
 	if (!game_state_port_saved_game_valid())
 		return FALSE;
+	/* port: the co-op scoreboard's kills and deaths kept across it */
+	network_coop_reverting();
 	game_state_revert();
 	network_coop_reverted(now);
 	ui_widgets_disable_pause_game(30);
@@ -4957,6 +4965,7 @@ void main_loop(
 				static unsigned long previous_network_frame_milliseconds;
 				unsigned long now = system_milliseconds();
 
+				network_frame_gap_milliseconds = 0;
 				if ((main_globals.connection==_game_connection_network_client ||
 					main_globals.connection==_game_connection_network_server) && game_in_progress() &&
 					previous_network_frame_milliseconds &&
@@ -4964,6 +4973,7 @@ void main_loop(
 				{
 					error(_error_silent, "a frame of %lu ms in a network game (nothing sent or read meanwhile)",
 						now-previous_network_frame_milliseconds);
+					network_frame_gap_milliseconds = now-previous_network_frame_milliseconds;
 				}
 				previous_network_frame_milliseconds = now;
 			}
@@ -4989,6 +4999,12 @@ void main_loop(
 					{
 						display_error_when_main_menu_loaded(6);
 						error(_error_silent, "the game host went down");
+#ifdef HALO_GAME_BROWSER
+						/* port: lost to this machine's own sleep or stop, the
+						host is joined again from the main menu (the Steam
+						Deck build's: port/linux/game/browser_screen.c) */
+						browser_screen_host_lost(network_frame_gap_milliseconds);
+#endif
 					}
 					MAIN_STAGE("network_game_abort");
 					network_game_abort();
