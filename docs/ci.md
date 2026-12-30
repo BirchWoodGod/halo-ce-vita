@@ -16,7 +16,7 @@
 
 ## Pull requests
 
-`main` requires `ci-ok`. `ci-ok` needs GitHub's Linux runners only, so it never waits on a macOS, Windows or console runner, and it always reports (a failed or canceled job fails it). The `windows64` job runs on a Windows runner beside it and is not required; a red one shows on the pull request. There is no merge queue: a reviewed pull request with a green `ci-ok` is merged directly. A newer push cancels the run still going.
+`main` requires no check: a pull request can merge without a green build, and the ruleset only blocks deleting `main` and force pushes. `ci-ok` sums up the one build, runs on GitHub's Linux runners only, and always reports (a failed or canceled job fails it); a red one is a reason to look, not a lock. There is no merge queue. A newer push cancels the run still going.
 
 A pull request isn't built for the other platforms.
  To build every platform for one before merging (a change to the build itself, say), start Build by hand on its branch: `gh workflow run build.yml --ref <branch>`.
@@ -25,7 +25,7 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 
 ### Compile flags
 
-Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, for every system when a push to main does (so a baseline two pull requests left stale fails on main, not on the next unrelated pull request), and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
+Compile flags checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). It runs by hand for every system (`gh workflow run compile-flags.yml --ref <branch>`); a pull request gets no flags check, so run it when a change touches the build tools or a unit's flags. A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
 
 ### Android parity
 
@@ -40,7 +40,6 @@ Every pull request's `flags` job checks the module manifest (`python3 tools/modu
 
 By hand, for any branch or commit: `gh workflow run console-gates.yml --ref <branch>`, or `GH_TOKEN=... python3 tools/console_gates.py --game-ref <commit>` from a checkout. To prove a move or an inline interface leaves the Xbox's code the same, use warthog-xbox's `tools/xbox_objcmp.py --base <main> --head <branch>`.
 
-Console gates isn't a required check yet.
 
 ## main
 
