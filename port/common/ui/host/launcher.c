@@ -169,8 +169,14 @@ enum
 #define launcher_screen_vita_maps() 0
 #endif
 
+#ifdef HALO_VITA_SETUP_TOOL
+/* (Warthog Vita Setup: its Maps section is SET UP YOUR VITA, the page; the others are not drawn: draw_sections) */
+static const char *const section_names[NUMBER_OF_SECTIONS] = { "PLAY", "SET UP YOUR VITA", "SETTINGS", "LOGS & HELP",
+	"ABOUT", "QUIT" };
+#else
 static const char *const section_names[NUMBER_OF_SECTIONS] = { "PLAY", "MAPS", "SETTINGS", "LOGS & HELP", "ABOUT",
 	"QUIT" };
+#endif
 
 /* Settings' tabs: the Guide's SETTINGS pages but ABOUT (settings_rows.h's
 SETTINGS_PAGE_*, in their order), with the setup screen's own rows too, then
@@ -4233,14 +4239,10 @@ static void draw_sections(void)
 	{
 		int picked = index == launcher.section;
 		int lit = picked && !launcher.in_panel;
-		const char *name = section_names[index];
-
 #ifdef HALO_VITA_SETUP_TOOL
 		/* (Warthog Vita Setup: its page and QUIT, nothing that plays: open_section) */
 		if (index != _section_maps && index != _section_quit)
 			continue;
-		if (index == _section_maps)
-			name = "SET UP YOUR VITA";
 #endif
 
 		if (index == _section_quit)
@@ -4251,7 +4253,7 @@ static void draw_sections(void)
 		if (picked)
 			ui_style_row(x, y, column, 29.0f, lit);
 		text_fit(UI_FONT_MENU, 16.0f, x + 9.5f, y + 6.5f, UI_ALIGN_LEFT, picked ? COLOR_WHITE : COLOR_NAV,
-			lit ? COLOR_SELECTED_GLOW : COLOR_NAV_GLOW, column - 18.0f, name);
+			lit ? COLOR_SELECTED_GLOW : COLOR_NAV_GLOW, column - 18.0f, section_names[index]);
 		target_add(x, y, x + column, y + 29.0f, _target_section, index);
 		y += 33.0f;
 	}
