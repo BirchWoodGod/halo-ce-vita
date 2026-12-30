@@ -112,6 +112,7 @@ void chat_host_set_welcome_everyone(int everyone);
 void chat_host_set_announcer(int on);
 /* (network_distributed.c's) */
 void network_distributed_set_shield_look_allowed(boolean allowed);
+void network_distributed_set_kill_feed_allowed(boolean allowed);
 #endif
 /* (team changes', port/linux/game/team_change.h: 0 off, 1 balanced, 2 allow) */
 void team_change_host_set(int policy, int margin);
@@ -820,6 +821,14 @@ static void initialize(
 		network_distributed_set_shield_look_allowed(allowed);
 		if (allowed)
 			error(_error_silent, "dedicated: players may draw the Enhanced shield look");
+	}
+	/* the kill feed: each player's own choice unless set off */
+	{
+		boolean allowed = setting_flag("HALO_DEDICATED_KILL_FEED", &settings, SERVER_SETTING_KILL_FEED, TRUE);
+
+		network_distributed_set_kill_feed_allowed(allowed);
+		if (!allowed)
+			error(_error_silent, "dedicated: the kill feed is off for every player");
 	}
 	/* players changing teams during a game: off (the Xbox's) unless set;
 	the environment's as a word or a number */

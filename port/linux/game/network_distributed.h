@@ -391,6 +391,10 @@ server's allow_shield_look, set; a player's host's network.allow_shield_look;
 always in online co-op */
 void network_distributed_set_shield_look_allowed(boolean allowed);
 boolean network_distributed_host_allows_shield_look(void);
+/* the host's kill feed policy (OpenCE's message 114): a dedicated server's
+kill_feed, set; a player's host's network.kill_feed (both on unless set) */
+void network_distributed_set_kill_feed_allowed(boolean allowed);
+boolean network_distributed_host_allows_kill_feed(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 

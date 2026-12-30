@@ -641,7 +641,7 @@ boolean cache_file_tags_are_ce(void);
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
-#include "map_kind.h" /* port: the scoreboard's kills and deaths, outside Xbox content */
+#include "map_kind.h" /* port: the kill feed's, and the scoreboard's kills and deaths, outside Xbox content */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -654,6 +654,7 @@ boolean network_game_distributed_client(void);
 /* port/linux/game/network_distributed.c's */
 void network_distributed_player_killed(long *killing_player_index, long *killing_object_index,
 	long dead_player_index, boolean *friendly_fire);
+boolean network_distributed_player_killed_by_biped(long dead_player_index);
 void distributed_announce_multiple_kills(long player_index, short multiple_kills);
 void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* port/linux/game/network_damage.c's */
@@ -5988,6 +5989,80 @@ enum
 his next respawn: by the player's absolute index */
 static short game_engine_betrayal_penalty[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
+/* (source/networking/opence_wire_game.c's: the host's kill feed policy,
+OpenCE's message 114) */
+int opence_wire_kill_feed_allowed(void);
+
+/* port: Halo PC's kill feed (display.kill_feed, on by default): every
+player's death in the HUD's messages of the players who took no part in it,
+as Halo PC and Custom Edition show it. The Xbox game told a death only to
+the player who died and to their killer, and Xbox content keeps that (its
+maps, a pack's, Stubbs: keep it Halo). In a network game the host can turn
+it off for everyone (network.kill_feed, OpenCE's message 114). Based on
+OpenCE #958 by Guven and chester. */
+static boolean game_engine_kill_feed_enabled(
+	void)
+{
+	return !map_kind_is(MAP_KIND_XBOX) && config_boolean("display.kill_feed") && opence_wire_kill_feed_allowed();
+}
+
+/* port: the line of a player's death, as they see it themselves ("Guven
+was killed by Chester", "Guven was killed by a vehicle"), for every other
+local player but the killer, whose own line says whom they killed. Every
+machine has each death's killer (network_distributed_player_killed); an AI
+enemy's a client may lack, and the host says so in the dead player's state
+(network_distributed_player_killed_by_biped). A bystander's line takes a
+free line of the HUD's messages only (hud_print_kill_feed_message) */
+static void game_engine_kill_feed_show(
+	long killing_player_index,
+	long dead_player_index,
+	long message)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	wchar_t buffer[1024];
+	boolean made;
+
+	if (!game_engine_kill_feed_enabled())
+		return;
+	if (message == _game_engine_message_killed_by_unknown &&
+		network_distributed_player_killed_by_biped(dead_player_index))
+	{
+		message = _game_engine_message_killed_by_biped;
+	}
+	/* (the names with their color codes, as multiplayer_message's: chat.colors) */
+#ifdef HALO_PORT_CHAT
+	scoreboard_names_keep_codes = TRUE;
+#endif
+	made = multiplayer_message_internal(dead_player_index, message, killing_player_index, buffer, NUMBEROF(buffer));
+#ifdef HALO_PORT_CHAT
+	scoreboard_names_keep_codes = FALSE;
+#endif
+	if (!made)
+		return;
+	buffer[NUMBEROF(buffer) - 1] = 0;
+
+	/* (no medals go with a bystander's line: display.medals) */
+#ifdef HALO_MEDAL_ICONS
+	medal_hud_hold(TRUE);
+#endif
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->local_player_index != NONE &&
+			iterator.datum_index != dead_player_index &&
+			iterator.datum_index != killing_player_index)
+		{
+			hud_print_kill_feed_message(player->local_player_index, buffer);
+		}
+	}
+#ifdef HALO_MEDAL_ICONS
+	medal_hud_hold(FALSE);
+#endif
+
+	return;
+}
+
 void game_engine_player_killed(
 	long killing_player_index,
 	long killing_object_index,
@@ -6197,7 +6272,9 @@ void game_engine_player_killed(
 	{
 		if (killing_player_index == NONE)
 		{
-			if (killing_object_index == NONE)
+			/* port: one that is gone since (a grenade can outlive the
+			one who threw it) is no object to read */
+			if (killing_object_index == NONE || !object_try_and_get(killing_object_index))
 				message = _game_engine_message_killed_by_unknown;
 			else
 			{
@@ -6228,6 +6305,8 @@ void game_engine_player_killed(
 			dead_player_index,
 			message,
 			killing_player_index);
+		/* port: and to the players who took no part in it (the kill feed) */
+		game_engine_kill_feed_show(killing_player_index, dead_player_index, message);
 	}
 	else if (!team_change)
 	{
@@ -6314,6 +6393,15 @@ void game_engine_player_killed(
 		{
 			distributed_announce_kills_in_a_row(killing_player_index,
 				killing_player->statistics.kills_in_a_row);
+		}
+		/* port: with the kill feed, whom the killer killed, which a
+		multi-kill's or a spree's line takes the place of, before it */
+		if (message != _game_engine_message_killed_enemy && game_engine_kill_feed_enabled())
+		{
+			game_show_score_extended(
+				killing_player_index,
+				_game_engine_message_killed_enemy,
+				dead_player_index);
 		}
 
 		game_show_score_extended(

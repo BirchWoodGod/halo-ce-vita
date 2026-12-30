@@ -472,6 +472,7 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "KILL FEED", "display.kill_feed", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
 #if !defined(HALO_CONSOLE) && !defined(HALO_GL_ES)
@@ -1257,6 +1258,7 @@ static const char *const display_lines[] =
 	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
 	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
+	"display.kill_feed",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks",
 	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
@@ -1856,6 +1858,8 @@ static const struct
 	  "Body keeps the death camera on your body." },
 	{ "display.auto_scoreboard",
 	  "Show the scoreboard without holding its button." },
+	{ "display.kill_feed",
+	  "Show who killed whom, as on Halo PC. Not on Xbox maps." },
 	{ "display.simple_colors",
 	  "Without teams, everyone else is red." },
 	{ "display.hdr",
@@ -2435,6 +2439,8 @@ static const struct
 	{ "network.team_change_margin", "TEAM SWITCH MARGIN", "With Balanced: how much bigger a team may be.", "0:16:1",
 	  NULL, NULL },
 	{ "network.allow_player_names", "ALLOW PLAYER NAMES", "Names above heads in games you host.", NULL, NULL, NULL },
+	{ "network.kill_feed", "ALLOW KILL FEED", "Players may show everyone's kills in games you host.", NULL, NULL,
+	  NULL },
 	{ "network.allow_shield_look", "ALLOW SHIELD LOOK", "Players may pick Enhanced shields in games you host.", NULL,
 	  NULL, NULL },
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },

@@ -83,9 +83,9 @@ void damage_replay_kill(long object_index, struct damage_data *damage, short nod
 	short material_index);
 /* network_distributed.c's */
 void distributed_set_death(short dead_player_index, byte killing_player_index, boolean friendly_fire,
-	boolean killed_by_vehicle);
+	boolean killed_by_vehicle, boolean killed_by_biped);
 boolean distributed_get_death(short dead_player_index, byte *killing_player_index, boolean *friendly_fire,
-	boolean *killed_by_vehicle);
+	boolean *killed_by_vehicle, boolean *killed_by_biped);
 /* cache_files.c's */
 boolean tag_index_is_group(long tag_index, long group_tag);
 /* (the host) whether a machine's players report a static target's own
@@ -256,7 +256,9 @@ enum
 	_damage_event_killed_by_vehicle_bit,
 	/* a telefrag (players_update_after_game): its message to the player */
 	_damage_event_telefragged_bit,
-	/* (bit 3: OpenCE's killer that is no player's biped, not read here) */
+	/* by a biped that is no player's, an actor (OpenCE's 1.1.1 has it; a
+	build before ignores it) */
+	_damage_event_killed_by_biped_bit,
 	/* on an aftermath only: the push of a vehicle by its own looping effect
 	(a boost), which its driver's machine gives it itself. Bit 4, as
 	OpenCE's builds have it; an older build reads kill flags only on kills */
@@ -1394,20 +1396,23 @@ void network_damage_aftermath(
 	{
 		boolean friendly_fire = FALSE;
 		boolean killed_by_vehicle = FALSE;
+		boolean killed_by_biped = FALSE;
 
 		event->kind = _damage_event_kill;
 		/* (no killer when the game noted none: a death it did not score, or
 		no player's) */
 		if (victim_player_index == NONE ||
 			!distributed_get_death((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(victim_player_index),
-				&event->player_index, &friendly_fire, &killed_by_vehicle))
+				&event->player_index, &friendly_fire, &killed_by_vehicle, &killed_by_biped))
 		{
 			event->player_index = NO_PLAYER;
 			friendly_fire = FALSE;
 			killed_by_vehicle = FALSE;
+			killed_by_biped = FALSE;
 		}
 		SET_FLAG(event->kill_flags, _damage_event_friendly_fire_bit, friendly_fire);
 		SET_FLAG(event->kill_flags, _damage_event_killed_by_vehicle_bit, killed_by_vehicle);
+		SET_FLAG(event->kill_flags, _damage_event_killed_by_biped_bit, killed_by_biped);
 		SET_FLAG(event->kill_flags, _damage_event_telefragged_bit,
 			victim_player_index != NONE && player_get(victim_player_index)->telefrag_timeout >= 90);
 		if (event->player_index != NO_PLAYER)
@@ -4426,7 +4431,8 @@ void network_damage_handle_events(
 				{
 					distributed_set_death((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index),
 						event->player_index, TEST_FLAG(event->kill_flags, _damage_event_friendly_fire_bit),
-						TEST_FLAG(event->kill_flags, _damage_event_killed_by_vehicle_bit));
+						TEST_FLAG(event->kill_flags, _damage_event_killed_by_vehicle_bit),
+						TEST_FLAG(event->kill_flags, _damage_event_killed_by_biped_bit));
 				}
 				/* (no player's, an actor's: nothing of it counted here, the
 				host's statistics come as they are) */

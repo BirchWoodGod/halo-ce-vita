@@ -895,6 +895,13 @@ static const struct config_setting config_settings[] =
 		"Show the multiplayer scoreboard without holding its button: \"dead\"\n"
 		"while you wait to respawn, \"always\" all game long. \"off\" (the\n"
 		"default) shows it only while the button is held, as on the Xbox." },
+	/* port: Halo PC's kill feed (game_engine.c's game_engine_kill_feed_show) */
+	{ "display.kill_feed", _config_boolean, "true", "HALO_KILL_FEED", _environment_value, _platform_all,
+		"In multiplayer on Custom Edition, Halo PC and MCC maps, show every\n"
+		"player's death in the HUD's messages, as Halo PC does: \"Guven was\n"
+		"killed by Chester\". false shows only your own kills and deaths. Xbox\n"
+		"maps always show only your own, as on the Xbox. The host can turn it\n"
+		"off for everyone (network.kill_feed)." },
 	{ "display.simple_colors", _config_boolean, "false", "HALO_SIMPLE_COLORS", _environment_value, _platform_all,
 		"In multiplayer games without teams, draw every other player red, so\n"
 		"you can tell them apart at a glance. Your own color and team games\n"
@@ -2106,6 +2113,10 @@ static const struct config_setting config_settings[] =
 		"In games you host, let players draw the Enhanced shield look\n"
 		"(display.shield_look). Off keeps the Classic look for everyone, as\n"
 		"the Xbox did. Online co-op always lets players choose." },
+	{ "network.kill_feed", _config_boolean, "true", "HALO_NET_KILL_FEED", _environment_value, _platform_all,
+		"In games you host, let players show the kill feed (display.kill_feed).\n"
+		"false turns it off for everyone: they see only their own kills and\n"
+		"deaths, as on the Xbox." },
 	{ "network.allow_follow_camera", _config_boolean, "false", "HALO_NET_ALLOW_FOLLOW_CAMERA", _environment_value,
 		_platform_all,
 		"In games you host, let players watch a living player's view while\n"
