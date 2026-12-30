@@ -18,14 +18,16 @@ list.
 - Movies, the high-res HUD and text, light effects and glow.
 - Crash reports, game stats and the updater (the app's own).
 - Forge, with a controller.
+- Films: Halo 1 games are recorded (`films.record`, `films.keep`), and Halo 2 games too.
+- The MCC Workshop, with Steam sign-in by QR code (**OPEN STEAM APP** on the same phone) or **SIGN IN WITH PASSWORD**, and **HALO 2, HALO 3 and HALO CE FROM YOUR MCC** downloads. See [mcc.md](mcc.md).
 
 ## Not on Android yet
 
 | What | Why | Next |
 | --- | --- | --- |
-| The MCC Workshop and Steam downloads | Steam's client isn't on Android; the game's own Steam code is being brought over | [#4433](https://github.com/ChupathingyCE/chupathingyce/issues/4433) |
+| Steam's own client for the Workshop (`game.workshop_steam`, **WORKSHOP FOLDER**, **STEAM'S MCC MAPS**) | The phone has no Steam client or library; the app uses the game's own Steam code instead | Not planned |
 | Halo PC's disc and Custom Edition's installer as a source of maps | The app's importer reads disc images, map files, folders and zips, not installers | To do |
-| Starting with only Halo 2 or Halo 3 files | The app's start screen asks for Halo's own maps first | To do |
+| Starting with no Halo map at all | Halo 2 and Halo 3 need one `bloodgulch.map` from Halo (Xbox, Custom Edition or MCC's Halo CE files); then the Xbox maps aren't needed | To do |
 | **HALO 2 MENUS**, **HALO 3 MENUS** and `halo2.gameplay` | Left as desktop settings when the modes came to Android | To do |
 | Halo 2's new lighting and shadows | Off until they are seen drawing right on a phone's GPU | To test |
 | Ragdolls | Built in, never played on a phone | To test |

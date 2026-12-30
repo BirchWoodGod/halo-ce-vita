@@ -175,7 +175,7 @@ Only installing differs:
 - macOS, and Linux without MCC from Steam: the player's own `steamcmd`
   (`paths.steamcmd`, or the `PATH` and usual places) downloads the item with
   the sign-in it saved, into `steam/` in the data folder
-  (`paths.steam_downloads`); the game never sees a password. GET also opens
+  (`paths.steam_downloads`); on this route the game itself never sees a password; `steamcmd` does. GET also opens
   the item's page so Steam.app records the subscription, unless a
   `steam_api` library on the Mac reached the signed-in client. PLAY, UPDATE
   and REMOVE work on those downloads.
