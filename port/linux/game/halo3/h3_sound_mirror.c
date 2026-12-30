@@ -55,9 +55,9 @@ int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
 /* the groups copied whole by default: the sounds, the looping sounds, the
 gestalt, the classes and environments, the materials' effects and their
 effects, particles and damage, the units' and items' tags the sound reads
-its sounds from, their models (markers) and the globals (the materials the
-footsteps and impacts ask) */
-#define H3SM_GROUPS "snd!,lsnd,ugh!,sncl,snde,foot,effe,prt3,jpt!,weap,vehi,bipd,proj,eqip,scen,mach,ctrl,bloc,crea,devi,ssce,matg,hlmt"
+its sounds from, their models (markers) and collision models (the contacts'
+materials), and the globals (the materials the footsteps and impacts ask) */
+#define H3SM_GROUPS "snd!,lsnd,ugh!,sncl,snde,foot,effe,prt3,jpt!,weap,vehi,bipd,proj,eqip,scen,mach,ctrl,bloc,crea,devi,ssce,matg,hlmt,coll"
 /* a tag's data copied whole up to this much (the next tag's address may be
 far: the last tag, a gap) */
 #define H3SM_TAG_MOST (512UL * 1024UL)
