@@ -3204,6 +3204,11 @@ static void match_has_refresh(void)
 	that title needs; each title its own list) */
 	if (browser_files_set(title_current()))
 		social_copy_text(has, sizeof(has), browser_files_set(title_current()));
+	/* (and Halo 2's map packs, when every one of their maps is here: MCC's
+	files have them, an Xbox player's hard drive may - a playlist's entry
+	on one of them needs "h2packs") */
+	if (browser_files_map_packs(title_current()) && strlen(has) + 8 < sizeof(has))
+		strcat(has, ",h2packs");
 	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
 	browser_match_set_has(has);
 }

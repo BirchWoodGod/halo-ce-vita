@@ -70,10 +70,11 @@ Found something that isn't here? Post it in #bug-reports on the
 
 ## Halo 2 and Halo 3 online
 
-- If the host leaves, the game ends, unless `network.host_migration` is on
-  (Halo 3 only, LAN games, off by default: another player's machine takes the
-  game, its lobby or its scores screen over, bots included; a host lost while
-  a level loads still ends the game). Halo 2 has no host migration yet
+- If the host leaves, the game ends, except in Halo 3 LAN games, where
+  another player's machine takes the game, its lobby or its scores screen
+  over, bots included (`network.host_migration`, on by default). A host lost
+  while a level loads still ends the game, and so does a host of an internet
+  game. Halo 2 has no host migration yet
   ([#3393](https://github.com/ChupathingyCE/chupathingyce/issues/3393)).
 - A game hosted on another version of Chupathingy can leave you at the
   sky without spawning. Play on the same version as the host.

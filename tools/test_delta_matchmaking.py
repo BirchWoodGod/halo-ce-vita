@@ -16,6 +16,7 @@ port/linux/src/browser.c).
 No compiler, no game assets.
 """
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +55,14 @@ def test_halo2_says_its_files_set_and_joins_its_own_way():
     refresh = guide[guide.index("static void match_has_refresh(void)"):]
     refresh = refresh[:refresh.index("\n}\n")]
     assert "browser_files_set(title_current())" in refresh
+    # (Halo 2's map packs: a set of their own, after the files' set, when every pack map is here)
+    assert refresh.index("browser_files_set(title_current())") < refresh.index("browser_files_map_packs(title_current())")
+    assert '",h2packs"' in refresh
+    files = read(ROOT / "port" / "linux" / "src" / "halo2_files.c")
+    packs = files[files.index("static const char *const halo2_map_pack_maps[]"):]
+    assert sorted(re.findall(r'"([a-z_]+)\.map"', packs[:packs.index("};")])) == sorted(
+        ["backwash", "containment", "deltatap", "derelict", "dune", "elongation", "gemini", "highplains", "triplicate",
+         "turf", "warlock"])
     join = guide[guide.index("static void match_join(void)"):]
     join = join[:join.index("\n}\n")]
     # (the ticket first, then Halo 2's own invite join; Halo 1's as it was)

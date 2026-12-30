@@ -27,7 +27,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    the row; `--mode halo2_mcc` or `--mode halo2_xbox` plays that set for
    the run. An older `launcher.mode` naming one of those moves into
    `halo2.menus`. A listed game on your other set joins with your own
-   files: on the twelve Xbox maps, Xbox and MCC players play together.
+   files: on the twelve Xbox maps and the map packs' eleven, Xbox and MCC
+   players play together.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
    and map select and its pregame lobby, and its pause menu in a game - all

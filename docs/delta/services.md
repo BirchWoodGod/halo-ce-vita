@@ -96,7 +96,7 @@ copy sees a custom map's identity as other files and stays out too.
 
 Halo 2's Xbox and MCC files are let into one game on the maps measured to
 play the same (`delta_content_other_set_playable`: the twelve the Xbox
-shipped with). The game's messages then name tags by group and name, not
+shipped with and the eleven of its map packs). The game's messages then name tags by group and name, not
 by index (`port/linux/game/halo2/h2_tag_map.c`), and the host sends a digest
 of what its level plays by with its build stamp. A joiner whose digest
 differs leaves with one line ("This server's map plays differently from
