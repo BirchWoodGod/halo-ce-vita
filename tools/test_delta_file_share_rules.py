@@ -2,7 +2,8 @@
 delta_file_share_rules.h), the same as the site's: 24 slots (48 with Pro)
 and 100 MB a profile, the kinds each title shares and their largest
 sizes, names cleaned as the site keeps them, the check before a share and
-its words, and the slots and space line.
+its words, the slots and space line, and a screenshot's share name from
+its file's name.
 
 The header is compiled with the system's C compiler and its rules run."""
 import shutil
@@ -24,7 +25,7 @@ int main(void)
 {
 	int failed = 0;
 	struct delta_file_share share;
-	char text[128], name[64];
+	char text[128], name[64], map[64];
 
 	/* the limits (Milenko 12-29) */
 	delta_file_share_limits(0, &share);
@@ -98,6 +99,16 @@ int main(void)
 	delta_file_share_usage_line(&share, 50LL * 1024 * 1024, text, sizeof(text));
 	CHECK(!strcmp(text, "3 of 24 slots, 50 of 100 MB"));
 
+	/* a screenshot's share name (capture.c's file names) */
+	CHECK(delta_file_share_screenshot_name("screenshots/bloodgulch_2026-12-29_14-03-07.png", name, sizeof(name), map, sizeof(map)));
+	CHECK(!strcmp(name, "bloodgulch 2026-12-29") && !strcmp(map, "bloodgulch"));
+	CHECK(delta_file_share_screenshot_name("C:\\data\\screenshots\\Lockout_2026-01-02_00-00-00.png", name, sizeof(name), map, sizeof(map)));
+	CHECK(!strcmp(name, "lockout 2026-01-02") && !strcmp(map, "lockout"));
+	CHECK(!delta_file_share_screenshot_name("renderer_gate.png", name, sizeof(name), map, sizeof(map)) && !name[0] && !map[0]);
+	CHECK(!delta_file_share_screenshot_name("bloodgulch_2026-12-29_14-03-07.jpg", name, sizeof(name), map, sizeof(map)));
+	CHECK(!delta_file_share_screenshot_name("_2026-12-29_14-03-07.png", name, sizeof(name), map, sizeof(map)));
+	CHECK(!delta_file_share_screenshot_name("blood gulch!_2026-12-29_14-03-07.png", name, sizeof(name), map, sizeof(map)));
+	CHECK(!delta_file_share_screenshot_name("bloodgulch_2026-12-29-14-03-07.png", name, sizeof(name), map, sizeof(map)));
 	return failed != 0;
 }
 """
@@ -115,3 +126,8 @@ def test_file_share_rules(tmp_path):
     result = subprocess.run([str(program)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
 
+
+def test_the_capture_names_match():
+    # (capture.c's screenshot names are the shape the share name reads)
+    capture = (ROOT / "port" / "linux" / "src" / "capture.c").read_text(encoding="utf-8")
+    assert '"%Y-%m-%d_%H-%M-%S"' in capture

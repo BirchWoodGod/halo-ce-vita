@@ -16,6 +16,8 @@ kind).
   come for Halo 1 with its recorder.
 - Each kind has a largest size; a name is 1 to 32 characters (runs of
   spaces made one), a map's name 0 to 48 of a-z, 0-9, space, _ . and -.
+- A screenshot's share name comes from its file's (capture.c's
+  <map>_<YYYY-MM-DD_HH-MM-SS>.png): "<map> <YYYY-MM-DD>", and its map.
 
 Header only, no game dependency (tools/test_delta_file_share_rules.py).
 
@@ -273,6 +275,55 @@ static inline int delta_file_share_usage_line(const struct delta_file_share *sha
 	length = snprintf(text, (size_t)size, used >= 10.0 || used == 0.0 ? "%d of %d slots, %.0f of %.0f MB" :
 		"%d of %d slots, %.1f of %.0f MB", share->used, share->slots, used, most);
 	return length < 0 ? 0 : length < size ? length : size - 1;
+}
+
+/* a screenshot's share name and map from its file's name (capture.c's
+<map>_<YYYY-MM-DD_HH-MM-SS>.png, a folder before it or not): 1 with them
+("bloodgulch 2026-12-29", "bloodgulch"), 0 for a name of another shape */
+static inline int delta_file_share_screenshot_name(const char *file, char *name, int name_size, char *map,
+	int map_size)
+{
+	const char *base, *slash, *date;
+	size_t length, map_length, k;
+
+	if (!file || !name || !map || name_size <= 0 || map_size <= 0)
+		return 0;
+	name[0] = map[0] = 0;
+	base = file;
+	if ((slash = strrchr(base, '/')) != NULL)
+		base = slash + 1;
+	if ((slash = strrchr(base, '\\')) != NULL)
+		base = slash + 1;
+	length = strlen(base);
+	/* (_YYYY-MM-DD_HH-MM-SS.png: 24 characters after the map) */
+	if (length < 25 || strcmp(base + length - 4, ".png"))
+		return 0;
+	date = base + length - 23;
+	map_length = (size_t)(date - 1 - base);
+	if (date[-1] != '_' || !map_length || map_length > DELTA_FILE_SHARE_MAP_MOST || (int)map_length >= map_size)
+		return 0;
+	for (k = 0; k < 19; k++)
+	{
+		char c = date[k];
+		int digit = c >= '0' && c <= '9';
+
+		if ((k == 4 || k == 7 || k == 13 || k == 16) ? c != '-' : k == 10 ? c != '_' : !digit)
+			return 0;
+	}
+	for (k = 0; k < map_length; k++)
+	{
+		char c = base[k];
+
+		map[k] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+	}
+	map[map_length] = 0;
+	if (!delta_file_share_map_valid(map))
+	{
+		map[0] = 0;
+		return 0;
+	}
+	snprintf(name, (size_t)name_size, "%.*s %.10s", (int)map_length, map, date);
+	return 1;
 }
 
 #endif
