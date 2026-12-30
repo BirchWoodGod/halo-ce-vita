@@ -12,6 +12,12 @@ header included in hcex build.
 
 #include "objects/objects.h"
 
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+/* port/linux/game/determinism_check.c */
+real_euler_angles2d const *determinism_camera_facing(
+	short local_player_index);
+#endif
+
 /* ---------- constants */
 
 enum observer_command_flags

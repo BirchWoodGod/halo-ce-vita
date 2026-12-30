@@ -3,7 +3,7 @@ ANDROID64_SPV3.C
 
 SPV3's install on the phone: the app's import (Spv3Installer.java) hands
 the release zip the player picked with the system's file picker to the
-desktop's installer (port/linux/src/spv3_installer.c), which checks it and
+desktop's installer (port/common/modes/spv3/host/spv3_installer.c), which checks it and
 writes SPV3's maps into assets_halo/spv3 and its Lua scripts into lua/spv3
 of the data folder, as the setup screen does on a computer. The zip is read
 where it is, through the descriptor the picker gave (SPV3_DESCRIPTOR_PREFIX:

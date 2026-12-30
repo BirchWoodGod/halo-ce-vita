@@ -3,7 +3,7 @@ SPV3_INSTALLER.H
 
 SPV3 put in place from the player's own copy of its release (spv3_installer.c):
 its maps into maps_spv3 and its Lua scripts into lua/spv3, for SPV3 mode
-(port/linux/game/spv3_mode.c). The player brings the release; the game never
+(port/common/modes/spv3/game/spv3_mode.c). The player brings the release; the game never
 downloads it.
 */
 

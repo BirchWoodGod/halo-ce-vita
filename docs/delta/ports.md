@@ -202,7 +202,7 @@ port plays best on a LAN or a broadband link, or in small games.
 
 ## What we do on our side for a slow console
 
-Two things for a slow port are ours to do, not yours:
+Four things for a slow port are ours to do, not yours:
 
 **A platform number.** Every platform has one number, never reused, and a
 policy row: the players it hosts and joins, its memory, whether it plays
@@ -232,6 +232,19 @@ told it needs a newer build instead of joining a game it might not play
 right. That's useful once you ship a fix older builds don't have and you'd
 rather those players update. Ask in the issue for your platform number, or
 any time after; it changes with a new signed table, not a release of ours.
+
+**Room for a slow first frame.** A machine in the game that our host
+hasn't heard from for 15 seconds is dropped. Loading is the exception:
+the first frames after a machine says its level is loaded can take a
+slow GPU or a software renderer far longer, drawn in one go with nothing
+sent. So for its first minute after loading, a machine may be silent up
+to a minute. Until the host has heard it steadily for 10 seconds (no gap
+over 3 seconds), and for at most 10 minutes after loading, it may be
+silent up to 3 minutes at a time. Then the usual rule applies. In the
+lobby, a machine that has the map may be silent for 30 seconds (the
+host's setting; 0 is never). None of this is on the wire: only how long
+the host waits. If your port's first frame takes longer than that, tell
+us.
 
 ## If you host games from your port
 

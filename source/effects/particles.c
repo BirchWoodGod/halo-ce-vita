@@ -771,6 +771,8 @@ HALO2(		{ extern boolean halo3_mode_active(void); extern int h2_particle_style_m
 			{
 				long collision_effect_index = definition->collision_effect.index;
 
+				HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_particle_collision(long, long, real_point3d const *, real_vector3d const *, real_vector3d const *, short); /* port: a Halo 3 particle's first collision plays its own collision attachments - a casing's (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_particle_collision(particle->definition_index, particle_index, &particle->position, &collision_normal, &particle->translational_velocity, collision_material_type); })
+
 				if (collision_effect_index != NONE ||
 					definition->collision_material_effects.index)
 				{

@@ -195,6 +195,9 @@ typedef char motion_sensor_globals_size_assert[
 /* port: a Halo 2 level's sensor reaches as far as Halo 2's HUD globals say
 (h2_hud.c), not this engine's */
 HALO2(int h2_hud_motion_sensor(real *range, real *minimum_speed); int h2_hud_motion_sensor_moving(long unit_index, real_vector3d const *velocity, boolean *moving);)
+/* port: a Halo 2 level's sensor samples every tick, its list of units without a player each half second, and a
+still unit firing its left-hand weapon shows (h2_hud.c) */
+HALO2(boolean h2_hud_motion_sensor_every_tick(long game_time); boolean h2_hud_motion_sensor_listed(long object_index); boolean h2_hud_motion_sensor_offhand_fire(long object_index);)
 HALO2(static real motion_sensor_h2_range(void) { real range = hud_globals->defaults.motion_sensor_range; h2_hud_motion_sensor(&range, NULL); return range; })
 #define MOTION_SENSOR_RANGE() HALO2_ELSE(motion_sensor_h2_range(), hud_globals->defaults.motion_sensor_range)
 
@@ -315,7 +318,7 @@ static void motion_sensor_update(
 			MOTION_SENSOR_HISTORY_COUNT);
 	motion_sensor_globals->active_sensor_index = active_sensor_index;
 
-	if ((current_time % MOTION_SENSOR_UPDATE_PERIOD) && current_time)
+	if ((current_time % MOTION_SENSOR_UPDATE_PERIOD) && current_time HALO2(&& !h2_hud_motion_sensor_every_tick(current_time)))
 	{
 		short previous_sensor_index =
 			(short)((active_sensor_index + MOTION_SENSOR_HISTORY_COUNT - 1) %
@@ -396,7 +399,7 @@ static void motion_sensor_update(
 		while (object_iterator_next(&iter) && !done)
 		{
 			if (should_track_object(iter.index) &&
-				should_draw_object(iter.index))
+				should_draw_object(iter.index) HALO2(&& h2_hud_motion_sensor_listed(iter.index)))
 			{
 				real_point3d center;
 				real object_radius;
@@ -1052,7 +1055,7 @@ static boolean should_draw_object(
 			unit->unit.control_flags,
 			_unit_control_weapon_primary_trigger_bit) ||
 			(unit->unit.grenade_throw_state != _unit_grenade_throw_idle &&
-				unit->unit.grenade_throw_state != _unit_grenade_throw_ending))
+				unit->unit.grenade_throw_state != _unit_grenade_throw_ending) HALO2(|| h2_hud_motion_sensor_offhand_fire(object_index)))
 		{
 			result = TRUE;
 		}
@@ -1202,4 +1205,67 @@ motion_sensor_initialize_for_new_map(
 	while (--player_count);
 
 	return;
+}
+
+/* port: the motion tracker as it reads now for a local player, for a
+second screen (port/linux/game/second_screen.c): no more than it shows on
+the HUD. Each blip's type (0 a friend, 1 an enemy, 2 a friendly vehicle, 3
+an enemy vehicle, 4 an objective) and where it is from the player's eye,
+in world units (x and y); the player's facing (yaw, radians) and the
+tracker's range. The count, 0 when the tracker has nothing for the player
+(none yet this map, no unit, or a game type without the tracker, which
+never updates it). */
+short motion_sensor_port_blips(
+	short local_player_index,
+	short maximum,
+	char *types,
+	real_point2d *offsets,
+	real *yaw,
+	real *range)
+{
+	struct motion_sensor_datum const *sensor;
+	short count = 0, index;
+	real scale;
+
+	*yaw = 0.0f;
+	*range = 0.0f;
+	if (!motion_sensor_globals || !hud_globals || local_player_index < 0 ||
+		local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+	{
+		return 0;
+	}
+	sensor = &motion_sensor_globals->players[local_player_index].sensor_data[
+		motion_sensor_globals->active_sensor_index];
+	*range = MOTION_SENSOR_RANGE();
+	*yaw = sensor->yaw - 1.5707964f;
+	scale = *range / 127.0f;
+	for (index = 0; index < MAXIMUM_MOTION_SENSOR_BLIPS && count < maximum; index++)
+	{
+		struct motion_sensor_blip const *blip = &sensor->blips[index];
+		int type;
+
+		switch (blip->type)
+		{
+		case _blip_type_friend: type = 0; break;
+		case _blip_type_enemy: type = 1; break;
+		case _blip_type_vehicle_friend: type = 2; break;
+		case _blip_type_vehicle_enemy: type = 3; break;
+		default: type = -1; break;
+		}
+		if (type < 0)
+			continue;
+		types[count] = (char)type;
+		offsets[count].x = (real)(signed char)blip->position.x * scale;
+		offsets[count].y = (real)(signed char)blip->position.y * scale;
+		count++;
+	}
+	for (index = 0; index < sensor->custom_blip_count && index < MAXIMUM_MOTION_SENSOR_BLIPS && count < maximum;
+		index++)
+	{
+		types[count] = 4;
+		offsets[count].x = (real)(signed char)sensor->custom_blips[index].x * scale;
+		offsets[count].y = (real)(signed char)sensor->custom_blips[index].y * scale;
+		count++;
+	}
+	return count;
 }
