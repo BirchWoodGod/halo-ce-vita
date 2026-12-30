@@ -570,6 +570,12 @@ void console_warm_screen(unsigned long done, unsigned long total)
 }
 #endif
 
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (the lines to draw at while the device is hot, from those it would draw
+at; 0 while it isn't: port/android/native64/android64_handheld.c) */
+long android64_heat_lines(long lines);
+#endif
+
 static void screen_mode_choose(long *width, float scale[2])
 {
 #ifdef HALO_GL_ES
@@ -611,6 +617,16 @@ static void screen_mode_choose(long *width, float scale[2])
 	lines = !strcmp(limit, "native") ? display_height : atol(limit);
 	if (display_height > 0 && lines > display_height)
 		lines = display_height;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	/* (fewer while the device is hot, for the session: tuning.heat_resolution,
+	port/android/native64/android64_handheld.c) */
+	{
+		long hot = android64_heat_lines(lines);
+
+		if (hot > 0 && hot < lines)
+			lines = hot;
+	}
+#endif
 	if (lines > SCREEN_HEIGHT)
 	{
 		float factor = (float)lines / (float)SCREEN_HEIGHT;

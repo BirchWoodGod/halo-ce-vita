@@ -210,7 +210,7 @@ static char const *const video_interface[] =
 	"display.mcc_hud_safe_zone", "display.console_style", "input.button_style", "input.button_look",
 	"input.hud_buttons", "display.player_names", "display.player_name_scale", "display.scoreboard_team_layout",
 	"display.scoreboard_background", "display.coop_scoreboard_stats", "display.scoreboard_icons", "display.auto_scoreboard", "display.simple_colors",
-	"display.powerup_timers", "display.match_timer", NULL
+	"display.powerup_timers", "display.match_timer", "display.kill_feed", NULL
 };
 static char const *const video_hdr[] =
 {
@@ -1382,17 +1382,6 @@ void menu_screens_tab_plasma(
 	two one) */
 	ui_overlay_menu_plasma_corners(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 2.0f, y1 - y0 - 4.0f, radii, MENU_PLASMA,
 		(unsigned int)system_milliseconds());
-}
-
-void menu_screens_panel_plasma(
-	float x,
-	float y,
-	float width,
-	float height)
-{
-	/* (as a list draws its description's picture, the panel: the same
-	plasma as its chosen row's) */
-	ui_overlay_menu_plasma(x, y, width, height, PANEL_PLASMA_RADIUS, MENU_PLASMA, (unsigned int)system_milliseconds());
 }
 
 void menu_screens_joined_panel_plasma(

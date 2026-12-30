@@ -226,7 +226,7 @@ static void forge_map_made_add(
 	short at;
 	short free_at = NONE;
 
-	if (!forge_globals.game_active || forge_globals.playing || object_index == NONE)
+	if (!forge_globals.game_active || (forge_globals.playing && !forge_net_played()) || object_index == NONE)
 		return;
 	/* (a slot of an object gone is used again) */
 	for (at = 0; at < forge_map_objects.made_count; at++)
@@ -312,6 +312,10 @@ taken out of the map's: its placement taken away, and kept one of the
 layout's (keep) at once, the budget's then. TRUE when it is no map
 object's (nothing to do) or it was taken; FALSE, said on the screen, when it
 could not be (the budget full, too many of the map's taken) */
+#ifdef HALO_HALO2
+static void forge_halo3_map_object_taken(long tag_index);
+#endif
+
 static boolean forge_map_object_take(
 	long object_index,
 	boolean keep)
@@ -344,6 +348,10 @@ static boolean forge_map_object_take(
 		return FALSE;
 	}
 	forge_map_objects.made[made].object_index = NONE;
+#ifdef HALO_HALO2
+	/* (a Halo 3 map variant's own object: one fewer of the variant's in Halo 3's budget) */
+	forge_halo3_map_object_taken(object->definition_index);
+#endif
 	if (object->object.type == _object_type_vehicle)
 		game_engine_vehicle_home_forget(object_index);
 	if (keep)
@@ -354,7 +362,18 @@ static boolean forge_map_object_take(
 		placed = forge_placed_of_object(object_index);
 		if (placed && category == _forge_canvas_items)
 			placed->respawn_seconds = forge_map_item_spawn_seconds(index);
+#ifdef HALO_HALO2
+		if (placed)
+		{
+			placed->map_category = category;
+			placed->map_index = index;
+		}
+#endif
 	}
+#ifdef HALO_HALO2
+	/* (a network Forge game's host: told to the other machines, forge_network.inc) */
+	forge_net_map_taken(object_index, category, index, keep);
+#endif
 	platform_log("forge: the map's %s (%s %ld) %s", name, forge_map_category_log_names[category], index,
 		keep ? "is the layout's now" : "taken away");
 	return TRUE;
@@ -386,7 +405,9 @@ void forge_map_placement_made(
 	short category;
 	long index;
 
-	if (!forge_map_objects_active || !forge_globals.game_active || forge_globals.playing)
+	/* (a Forge game's; and a network game played on a layout, whose host takes the layout's away once they are made -
+	forge_network.inc) */
+	if (!forge_map_objects_active || !forge_globals.game_active || (forge_globals.playing && !forge_net_played()))
 		return;
 	if (forge_map_placement_find(placement, &category, &index))
 		forge_map_made_add(category, index, object_index);
@@ -439,8 +460,14 @@ static void forge_map_objects_log(
 		}
 		object = object_get(made->object_index);
 		forge_object_name(made->object_index, name, sizeof(name));
+#ifdef HALO_HALO2
+		platform_log("forge: map object %s %d: %s (object %ld, %s) at %.2f %.2f %.2f", forge_map_category_log_names[made->category],
+			(int)made->index, name, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(made->object_index), forge_tag_leaf(object->definition_index),
+			object->object.position.x, object->object.position.y, object->object.position.z);
+#else
 		platform_log("forge: map object %s %d: %s at %.2f %.2f %.2f", forge_map_category_log_names[made->category],
 			(int)made->index, name, object->object.position.x, object->object.position.y, object->object.position.z);
+#endif
 		listed++;
 	}
 	line[0] = 0;

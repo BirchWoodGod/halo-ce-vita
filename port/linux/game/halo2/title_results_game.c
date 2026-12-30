@@ -62,6 +62,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "title_report.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
+#include "h3_film.h"
 #include "h3_medals.h"
 #include "h3_results.h"
 #include "h2_assault.h"
@@ -791,6 +792,11 @@ static void finish(void)
 					if (key && key[0])
 						title_results_count_add(entry->medals, &entry->medal_count, TITLE_RESULTS_MEDALS, key, record.counts[medal]);
 				}
+				/* (our extra medals, in Halo 2's spare medal slots:
+				h2_medals_protocol.h) */
+				for (medal = 0; medal < H2_EXTRA_MEDAL_COUNT; medal++)
+					title_results_count_add(entry->medals, &entry->medal_count, TITLE_RESULTS_MEDALS,
+						h2_extra_medal_key(medal), record.extras[medal]);
 				statistic(entry, "head_shots", record.head_shots);
 				if (record.best_spree > results.seen[slot].best_spree)
 					statistic(entry, "most_kills_in_a_row", record.best_spree - results.seen[slot].best_spree);
@@ -1225,7 +1231,8 @@ void title_results_update(void)
 		results.recording = FALSE;
 	if (!results.recording)
 	{
-		if (!game_engine_can_score() || !title_results_upload_enabled())
+		/* (a Halo 3 film played back is a game that was reported when it was played: h3_film.c) */
+		if (!game_engine_can_score() || !title_results_upload_enabled() || h3_film_playing())
 			return;
 		begin();
 		results.last_tick = tick;

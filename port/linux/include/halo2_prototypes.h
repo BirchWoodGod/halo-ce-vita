@@ -188,6 +188,11 @@ unsigned short h3_host_migration_entry_size(void);
 void h3_host_migration_host_tick(void);
 void h3_host_migration_client_tick(void);
 void h3_host_migration_handle(void const *entries, short count, long machine_index);
+/* forge/game/forge_network.inc (Halo 3 mode: Forge with more than one machine) */
+unsigned short forge_network_entry_size(void);
+void forge_network_host_tick(void);
+void forge_network_send_all(long machine_index);
+void forge_network_handle(void const *entries, short count, long machine_index);
 unsigned char h3_host_migration_host_lost(void);
 struct network_game_server_client_machine;
 unsigned char h3_host_migration_rejoin_message(struct network_game_server_client_machine *machine, void const *message, long size);

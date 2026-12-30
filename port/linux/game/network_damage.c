@@ -83,9 +83,9 @@ void damage_replay_kill(long object_index, struct damage_data *damage, short nod
 	short material_index);
 /* network_distributed.c's */
 void distributed_set_death(short dead_player_index, byte killing_player_index, boolean friendly_fire,
-	boolean killed_by_vehicle);
+	boolean killed_by_vehicle, boolean killed_by_biped);
 boolean distributed_get_death(short dead_player_index, byte *killing_player_index, boolean *friendly_fire,
-	boolean *killed_by_vehicle);
+	boolean *killed_by_vehicle, boolean *killed_by_biped);
 /* cache_files.c's */
 boolean tag_index_is_group(long tag_index, long group_tag);
 /* (the host) whether a machine's players report a static target's own
@@ -256,7 +256,9 @@ enum
 	_damage_event_killed_by_vehicle_bit,
 	/* a telefrag (players_update_after_game): its message to the player */
 	_damage_event_telefragged_bit,
-	/* (bit 3: OpenCE's killer that is no player's biped, not read here) */
+	/* by a biped that is no player's, an actor (OpenCE's 1.1.1 has it; a
+	build before ignores it) */
+	_damage_event_killed_by_biped_bit,
 	/* on an aftermath only: the push of a vehicle by its own looping effect
 	(a boost), which its driver's machine gives it itself. Bit 4, as
 	OpenCE's builds have it; an older build reads kill flags only on kills */
@@ -1158,9 +1160,20 @@ version 34 the host deals itself, whoever placed it) */
 		Edition client's: no report comes from it, the host deals its hits as
 		its own players', network_server_manager.c) */
 		boolean network_game_server_port_machine_is_virtual(long machine_index);
+#ifdef HALO_HALO2
+		/* (a Halo 3 film played back: a machine that joined the game it
+		recorded reported its hits, which the film deals: halo2/h3_film.c) */
+		boolean h3_film_machine_is_client(long machine_index);
+
+		if (owner && !owner->quit_out_of_game &&
+			(h3_film_machine_is_client(owner->network_player_data.machine_index) ||
+				(owner_machine != NONE &&
+					!network_game_server_port_machine_is_virtual(owner->network_player_data.machine_index))) &&
+#else
 
 		if (owner && !owner->quit_out_of_game && owner_machine != NONE &&
 			!network_game_server_port_machine_is_virtual(owner->network_player_data.machine_index) &&
+#endif
 			!(network_rules_of_version(NETWORK_RULES_STATIC_SHIELDS_VERSION) &&
 				damage->owner_object_index != NONE && static_target(damage->owner_object_index) &&
 				!network_game_server_machine_reports_static_damage(owner_machine)))
@@ -1204,6 +1217,21 @@ void network_damage_host_deal_for_player(
 }
 
 #ifdef HALO_HALO2
+/* (the host) a client's reported hit dealt again, as its report dealt it:
+a Halo 3 film played back (halo2/h3_film.c) */
+void network_damage_host_deal_report(
+	struct damage_data *damage,
+	long object_index,
+	short node_index,
+	short region_index,
+	short material_index,
+	real_vector3d const *normal)
+{
+	damage_dealing_report = TRUE;
+	object_cause_damage(damage, object_index, node_index, region_index, material_index, normal);
+	damage_dealing_report = FALSE;
+}
+
 /* (the host) an explosion dealt now, whoever's it is: a Halo 3 level's
 equipment's (a trip mine, a power drainer: halo2/h3_equipment.c), which the
 host sets off and no machine's report brings */
@@ -1368,20 +1396,23 @@ void network_damage_aftermath(
 	{
 		boolean friendly_fire = FALSE;
 		boolean killed_by_vehicle = FALSE;
+		boolean killed_by_biped = FALSE;
 
 		event->kind = _damage_event_kill;
 		/* (no killer when the game noted none: a death it did not score, or
 		no player's) */
 		if (victim_player_index == NONE ||
 			!distributed_get_death((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(victim_player_index),
-				&event->player_index, &friendly_fire, &killed_by_vehicle))
+				&event->player_index, &friendly_fire, &killed_by_vehicle, &killed_by_biped))
 		{
 			event->player_index = NO_PLAYER;
 			friendly_fire = FALSE;
 			killed_by_vehicle = FALSE;
+			killed_by_biped = FALSE;
 		}
 		SET_FLAG(event->kill_flags, _damage_event_friendly_fire_bit, friendly_fire);
 		SET_FLAG(event->kill_flags, _damage_event_killed_by_vehicle_bit, killed_by_vehicle);
+		SET_FLAG(event->kill_flags, _damage_event_killed_by_biped_bit, killed_by_biped);
 		SET_FLAG(event->kill_flags, _damage_event_telefragged_bit,
 			victim_player_index != NONE && player_get(victim_player_index)->telefrag_timeout >= 90);
 		if (event->player_index != NO_PLAYER)
@@ -3883,6 +3914,16 @@ static boolean distributed_handle_report(
 	if (judge)
 		return FALSE;
 	damage_dealt_reports++;
+#ifdef HALO_HALO2
+	/* (a Halo 3 film records the damage a client's report deals: halo2/h3_film.c) */
+	{
+		void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
+			short region_index, short material_index, real_vector3d const *normal);
+
+		h3_film_report_damage(&damage, report->object_index, node_index, region_index, material_index,
+			report->has_normal ? &report->object_normal : NULL);
+	}
+#endif
 	damage_dealing_report = TRUE;
 	object_cause_damage(&damage, report->object_index, node_index, region_index, material_index,
 		report->has_normal ? &report->object_normal : NULL);
@@ -4390,7 +4431,8 @@ void network_damage_handle_events(
 				{
 					distributed_set_death((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index),
 						event->player_index, TEST_FLAG(event->kill_flags, _damage_event_friendly_fire_bit),
-						TEST_FLAG(event->kill_flags, _damage_event_killed_by_vehicle_bit));
+						TEST_FLAG(event->kill_flags, _damage_event_killed_by_vehicle_bit),
+						TEST_FLAG(event->kill_flags, _damage_event_killed_by_biped_bit));
 				}
 				/* (no player's, an actor's: nothing of it counted here, the
 				host's statistics come as they are) */

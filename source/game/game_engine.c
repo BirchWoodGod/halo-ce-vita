@@ -580,9 +580,7 @@ symbols in this file:
 #include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
-#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
-#include "match_light_limits.h" /* port: the original Xbox's match light rule */
-#endif
+#include "match_light_limits.h" /* port: retail's match light rule */
 /* (network_server_manager_internal.h's: the host's game record) */
 struct network_game *network_game_server_get_game(struct network_game_server *server);
 #include "objects.h"
@@ -643,7 +641,7 @@ boolean cache_file_tags_are_ce(void);
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
-#include "map_kind.h" /* port: the scoreboard's kills and deaths, outside Xbox content */
+#include "map_kind.h" /* port: the kill feed's, and the scoreboard's kills and deaths, outside Xbox content */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -656,6 +654,7 @@ boolean network_game_distributed_client(void);
 /* port/linux/game/network_distributed.c's */
 void network_distributed_player_killed(long *killing_player_index, long *killing_object_index,
 	long dead_player_index, boolean *friendly_fire);
+boolean network_distributed_player_killed_by_biped(long dead_player_index);
 void distributed_announce_multiple_kills(long player_index, short multiple_kills);
 void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* port/linux/game/network_damage.c's */
@@ -5041,10 +5040,8 @@ static void game_engine_build_lighting(
 	void)
 {
 	long player_count = 0;
-#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 	long object_count = 0;
 	struct match_light_limits limits;
-#endif
 
 	{
 		struct data_iterator iterator;
@@ -5054,21 +5051,19 @@ static void game_engine_build_lighting(
 			player_count++;
 	}
 
-	/* port: the Xbox turned dynamic lights off at 13 or more players (or 9
-	or more with two vehicles), and the flashlight off past 4 players or
-	with 4 vehicles. A match on a map with a few vehicles then had a
-	flashlight, and the next one did not. The beam is a dynamic light, so
-	both stay on - on the desktop.
-
-	A console that keeps the Xbox's rule for its GPU's sake
-	(HALO_CONSOLE_MATCH_LIGHT_LIMITS: the original Xbox) draws as retail
-	did: dynamic lights off by the game engine's flag, which only the
-	drawing reads (object_lights.c, should_render_lights), and the
-	flashlights' beams not drawn. The flashlight's own bit
-	(_game_engine_disable_integrated_lights_bit) is never set: unit_update
-	reads it for the flashlight's toggle, battery and effect, which every
-	machine in a game has to run alike (a PC host, OpenCE players). */
-#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
+	/* port: retail's rule, decided once at the game's start (game.c's
+	game_initial_pulse) on every machine from the game's own players (every
+	player, a split screen's each, not machines) and vehicles: dynamic lights
+	off at 13 or more players (or 9 or more with 2 vehicles), flashlights off
+	at 5 or more players or 4 vehicles (match_light_limits.h). The flashlight
+	rule plays as retail on every build and with every map: the flashlight's
+	bit (_game_engine_disable_integrated_lights_bit) is what unit_update
+	reads for its toggle, battery and effect. The dynamic lights stay on on
+	the desktop: their flag is only read by the drawing (object_lights.c,
+	should_render_lights), and a console that keeps the Xbox's rule for its
+	GPU's sake (HALO_CONSOLE_MATCH_LIGHT_LIMITS: the original Xbox) sets it
+	as retail did, and leaves the beams of a Legacy host's flashlights
+	undrawn too. */
 	if (global_variant.universal_variant.vehicle_set != _game_engine_vehicles_none)
 	{
 		if (global_variant.game_engine_index == game_engine_race)
@@ -5107,6 +5102,15 @@ static void game_engine_build_lighting(
 	}
 
 	limits = match_light_limits_for(player_count, object_count);
+	if (limits.no_flashlights)
+		SET_FLAG(game_engine_globals.flags, _game_engine_disable_integrated_lights_bit, TRUE);
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game: %ld players, %ld vehicles: flashlights %s", player_count, object_count,
+			limits.no_flashlights ? "off, as retail" : "on");
+	}
+#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 	if (limits.no_dynamic_lights)
 		SET_FLAG(game_engine_globals.flags, _game_engine_disable_dynamic_light_bit, TRUE);
 	game_engine_hide_flashlight_beams = limits.no_flashlights ? TRUE : FALSE;
@@ -5822,7 +5826,7 @@ void game_engine_update(
 		game_engine_update_vehicle_respawn(); HALO2({ extern void h3_hud_messages_update(void); h3_hud_messages_update(); /* port: a Halo 3 level's event lines (h3_hud_messages.c) */ })
 
 		{
-			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update(); { extern void h3_gametypes_update(void); h3_gametypes_update(); /* port: Halo 3's Infection and VIP, the host's (h3_gametypes.c) */ })
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update(); { extern void h3_gametypes_update(void); h3_gametypes_update(); /* port: Halo 3's Infection and VIP, the host's (h3_gametypes.c) */ } { extern void h2_match_loadout_update(void); h2_match_loadout_update(); /* port: a Halo 2 or Halo 3 matchmaking game's battle rifle start, the host's (h2_match_loadout.c) */ })
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))
@@ -5984,6 +5988,80 @@ enum
 /* port: each player's friendly fire penalty (game_variant_options), added to
 his next respawn: by the player's absolute index */
 static short game_engine_betrayal_penalty[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+/* (source/networking/opence_wire_game.c's: the host's kill feed policy,
+OpenCE's message 114) */
+int opence_wire_kill_feed_allowed(void);
+
+/* port: Halo PC's kill feed (display.kill_feed, on by default): every
+player's death in the HUD's messages of the players who took no part in it,
+as Halo PC and Custom Edition show it. The Xbox game told a death only to
+the player who died and to their killer, and Xbox content keeps that (its
+maps, a pack's, Stubbs: keep it Halo). In a network game the host can turn
+it off for everyone (network.kill_feed, OpenCE's message 114). Based on
+OpenCE #958 by Guven and chester. */
+static boolean game_engine_kill_feed_enabled(
+	void)
+{
+	return !map_kind_is(MAP_KIND_XBOX) && config_boolean("display.kill_feed") && opence_wire_kill_feed_allowed();
+}
+
+/* port: the line of a player's death, as they see it themselves ("Guven
+was killed by Chester", "Guven was killed by a vehicle"), for every other
+local player but the killer, whose own line says whom they killed. Every
+machine has each death's killer (network_distributed_player_killed); an AI
+enemy's a client may lack, and the host says so in the dead player's state
+(network_distributed_player_killed_by_biped). A bystander's line takes a
+free line of the HUD's messages only (hud_print_kill_feed_message) */
+static void game_engine_kill_feed_show(
+	long killing_player_index,
+	long dead_player_index,
+	long message)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	wchar_t buffer[1024];
+	boolean made;
+
+	if (!game_engine_kill_feed_enabled())
+		return;
+	if (message == _game_engine_message_killed_by_unknown &&
+		network_distributed_player_killed_by_biped(dead_player_index))
+	{
+		message = _game_engine_message_killed_by_biped;
+	}
+	/* (the names with their color codes, as multiplayer_message's: chat.colors) */
+#ifdef HALO_PORT_CHAT
+	scoreboard_names_keep_codes = TRUE;
+#endif
+	made = multiplayer_message_internal(dead_player_index, message, killing_player_index, buffer, NUMBEROF(buffer));
+#ifdef HALO_PORT_CHAT
+	scoreboard_names_keep_codes = FALSE;
+#endif
+	if (!made)
+		return;
+	buffer[NUMBEROF(buffer) - 1] = 0;
+
+	/* (no medals go with a bystander's line: display.medals) */
+#ifdef HALO_MEDAL_ICONS
+	medal_hud_hold(TRUE);
+#endif
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->local_player_index != NONE &&
+			iterator.datum_index != dead_player_index &&
+			iterator.datum_index != killing_player_index)
+		{
+			hud_print_kill_feed_message(player->local_player_index, buffer);
+		}
+	}
+#ifdef HALO_MEDAL_ICONS
+	medal_hud_hold(FALSE);
+#endif
+
+	return;
+}
 
 void game_engine_player_killed(
 	long killing_player_index,
@@ -6194,7 +6272,9 @@ void game_engine_player_killed(
 	{
 		if (killing_player_index == NONE)
 		{
-			if (killing_object_index == NONE)
+			/* port: one that is gone since (a grenade can outlive the
+			one who threw it) is no object to read */
+			if (killing_object_index == NONE || !object_try_and_get(killing_object_index))
 				message = _game_engine_message_killed_by_unknown;
 			else
 			{
@@ -6225,6 +6305,8 @@ void game_engine_player_killed(
 			dead_player_index,
 			message,
 			killing_player_index);
+		/* port: and to the players who took no part in it (the kill feed) */
+		game_engine_kill_feed_show(killing_player_index, dead_player_index, message);
 	}
 	else if (!team_change)
 	{
@@ -6311,6 +6393,15 @@ void game_engine_player_killed(
 		{
 			distributed_announce_kills_in_a_row(killing_player_index,
 				killing_player->statistics.kills_in_a_row);
+		}
+		/* port: with the kill feed, whom the killer killed, which a
+		multi-kill's or a spree's line takes the place of, before it */
+		if (message != _game_engine_message_killed_enemy && game_engine_kill_feed_enabled())
+		{
+			game_show_score_extended(
+				killing_player_index,
+				_game_engine_message_killed_enemy,
+				dead_player_index);
 		}
 
 		game_show_score_extended(

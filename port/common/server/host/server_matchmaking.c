@@ -98,6 +98,9 @@ unsigned long system_milliseconds(void);
 #ifdef HALO_HALO2
 #include "halo2_mode.h"
 #include "../../../linux/src/halo2_files.h"
+/* (port/linux/game/halo2/h2_match_loadout.c) the match's starting weapons
+on a Halo 2 or Halo 3 level ("br"; "" the game type's own) */
+void h2_match_loadout_set(char const *name);
 #endif
 #if HALO_MPBOTS
 #include "mpbots.h"
@@ -742,6 +745,10 @@ static void go_idle(
 {
 	clear_game();
 	csmemset(&matchmaking.match, 0, sizeof(matchmaking.match));
+#ifdef HALO_HALO2
+	/* (the idle game plays the game type's own weapons) */
+	h2_match_loadout_set("");
+#endif
 	set_state(_state_idle);
 }
 
@@ -798,14 +805,19 @@ static void take_match(
 	server_link_use_match(match->id);
 	forget_machines();
 	dedicated_server_hold_countdown(TRUE);
+#ifdef HALO_HALO2
+	/* (the site's starting weapons for the match: the battle rifle start, or
+	the game type's own; a Halo 1 game has none of it) */
+	h2_match_loadout_set(match->loadout);
+#endif
 	dedicated_server_play(match->map, match->game_type);
 	p2p_new_invite();
 	matchmaking.invite[0] = 0;
 	matchmaking.started = FALSE;
 	set_state(_state_reserved);
-	error(_error_silent, "matchmaking: took a match: %s on %s, %ld machines, at least %d players, %d bots",
-		match->game_type, match->map, (long)match->player_count, match->minimum_players,
-		matchmaking.bots ? match->bots : 0);
+	error(_error_silent, "matchmaking: took a match: %s on %s%s%s, %ld machines, at least %d players, %d bots",
+		match->game_type, match->map, match->loadout[0] ? ", loadout " : "", match->loadout, (long)match->player_count,
+		match->minimum_players, matchmaking.bots ? match->bots : 0);
 }
 
 /* a machine dropped, told why once (FALSE: not yet, it is still joining);
@@ -1581,6 +1593,12 @@ long server_matchmaking_status_json(
 
 				put(text, size, &length, ", \"stamp\": %u", h2_net_stamp_build());
 			}
+			/* (additive, Halo 3: the sets it has, its files and the cross-set
+			mark, halo2_files.h's: it lets in joiners on the other set's files on
+			the maps measured to play the same, so the site may give it a match
+			of both sets' players) */
+			if (id && !strcmp(id, "halo3"))
+				put(text, size, &length, ", \"has\": [\"%s\", \"" HALO3_FILES_SET_CROSS "\"]", files);
 #endif
 		}
 	}

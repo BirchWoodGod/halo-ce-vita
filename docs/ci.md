@@ -16,7 +16,7 @@
 
 ## Pull requests
 
-`main` requires `ci-ok`. `ci-ok` needs GitHub's Linux runners only, so it never waits on a macOS, Windows or console runner, and it always reports (a failed or canceled job fails it). The `windows64` job runs on a Windows runner beside it and is not required; a red one shows on the pull request. There is no merge queue: a reviewed pull request with a green `ci-ok` is merged directly. A newer push cancels the run still going.
+`main` requires no check: a pull request can merge without a green build, and the ruleset only blocks deleting `main` and force pushes. `ci-ok` sums up the one build, runs on GitHub's Linux runners only, and always reports (a failed or canceled job fails it); a red one is a reason to look, not a lock. There is no merge queue. A newer push cancels the run still going.
 
 A pull request isn't built for the other platforms.
  To build every platform for one before merging (a change to the build itself, say), start Build by hand on its branch: `gh workflow run build.yml --ref <branch>`.
@@ -25,7 +25,7 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 
 ### Compile flags
 
-Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, for every system when a push to main does (so a baseline two pull requests left stale fails on main, not on the next unrelated pull request), and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
+Compile flags checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). It runs by hand for every system (`gh workflow run compile-flags.yml --ref <branch>`); a pull request gets no flags check, so run it when a change touches the build tools or a unit's flags. A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
 
 ### Android parity
 
@@ -40,7 +40,6 @@ Every pull request's `flags` job checks the module manifest (`python3 tools/modu
 
 By hand, for any branch or commit: `gh workflow run console-gates.yml --ref <branch>`, or `GH_TOKEN=... python3 tools/console_gates.py --game-ref <commit>` from a checkout. To prove a move or an inline interface leaves the Xbox's code the same, use warthog-xbox's `tools/xbox_objcmp.py --base <main> --head <branch>`.
 
-Console gates isn't a required check yet.
 
 ## main
 
@@ -52,26 +51,31 @@ A nightly, test build or release is built by its own Build run of that exact com
 
 ## Which tests run
 
-Only tests that have caught a real break run in CI, and the server start checks in the server jobs. The tests (`.github/actions/linux-tests`) run against the 32-bit Linux build, on every pull request that is ready for review and in every Build:
+The tests (`.github/actions/linux-tests`) run in every Build (the nightly, test builds and releases), against the 32-bit Linux build, beside the server start checks in the server jobs. A pull request gets none.
 
-- `tools/test_console_gates.py`: the console builds calling only what they have;
-- `tools/test_linux_port.py`: the network version guard and the platform layer's build checks;
-- `tools/test_server_control.py`: the dedicated server's control API;
-- `tools/test_delta_docs.py`: the Delta docs against the code;
-- `tools/test_host_fuzz.py`: the host's fuzz targets, replaying their saved inputs only;
-- `tools/test_ce_client.py`: the Custom Edition client's messages;
-- the Legacy wire, in its own step: `tools/test_legacy_wire.py` (every message's bytes against upstream's table, and a game with OpenCE's 44, 45 and 46 each way over the loopback address: join, play, chat, leave), with `tools/test_opence_wire.py`, `tools/test_opence_join_features.py`, `tools/test_opence_utf8_chat.py` and `tools/test_legacy_table_alias.py`. A real OpenCE build on the maps is the cross-play gate's (the command repository's `crossplay.yml`);
-- `tools/test_render_device.py`, `tools/test_rd_lower.py`, `tools/test_render_device_calltrace.py` and `tools/test_draw_hash_forms.py`: the renderer interface's contract, the lowering of the game's state to it, the call trace of the files moved onto it, and the draw hash's forms (no maps, no game);
-- `tools/test_assert_side_effects.py`: no assert hides a call the game needs;
-- `tools/test_clips_vaapi.py`: the clips' VAAPI encoder against a stand-in for libva;
-- `tools/test_opensauce_initc.py` and `tools/test_bgfx_backend_order.py`: OpenSauce's init.txt reading and the order bgfx tries its backends in;
-- `tools/test_port_config.py`: the settings' table and `config.toml` handling, for every kind of build (it stopped compiling once without anyone seeing).
+The list is short on purpose. A test runs in CI when it guards something that can break again without anyone seeing it, and that nothing else would catch before players do:
 
-A new test goes in only when it guards against a break that has really happened and could happen again.
+- **the Legacy wire**, in its own step: `tools/test_legacy_wire.py` (every message's bytes against upstream's table, and a game with OpenCE's 44, 45 and 46 each way over the loopback address: join, play, chat, leave), with `tools/test_opence_wire.py`, `tools/test_opence_join_features.py`, `tools/test_opence_utf8_chat.py` and `tools/test_legacy_table_alias.py`. A real OpenCE build on the maps is the cross-play gate's (the command repository's `crossplay.yml`);
+- **the network's numbers and the other wires:** `tools/test_linux_port.py` (the network version guard, and the platform layer's build checks), `tools/test_titles.py` (a title that isn't Halo 1 is never listed or joined by a Halo build), `tools/test_headhunter_rules.py` (OpenCE's mode byte), and the Custom Edition wire: `tools/test_ce_client.py`, `tools/test_ce_joins.py`, `tools/test_gamespy_listing.py`, `tools/test_ce_weapon_sets.py`;
+- **Delta:** `tools/test_delta_docs.py` (the docs against the code), `tools/test_titles_registry.py` (titles.h against the registry), `tools/test_delta_appearance.py` (the profile's look as the site has it);
+- **the host and the server:** `tools/test_host_datagram_source.py` (a machine's datagrams taken only from its own port), `tools/test_server_control.py` (the control API and web admin page), `tools/test_server_ops.py` (who may run commands);
+- **what comes from others:** `tools/test_pinned_fetches.py` (actions and libraries named by commit), `tools/test_console_plain_list_only.py` (plain HTTP for the game list alone), `tools/test_opensauce_initc.py` (nothing fetched writes an `initc.txt`), `tools/test_spv3_known_lua.py` (SPV3's Lua known by SHA-256), `tools/test_spv3_update_page.py` (SPV3's news opens only SPV3's pages), `tools/test_map_share_spv3.py` (map sharing never sends SPV3's files);
+- **settings and saves:** `tools/test_port_config.py` (the settings' table and `config.toml` handling for every kind of build), `tools/test_halo2_key_tables.py`, `tools/test_service_record.py`;
+- **determinism:** `tools/test_determinism_real_devices.py` (a determinism run reads no real device). The replay itself needs maps (below);
+- **builds nobody else checks:** `tools/test_console_gates.py`, `tools/test_console_byte_swap.py` and `tools/test_assert_side_effects.py` (the consoles, which CI doesn't build), `tools/test_render_device.py` (the renderer interface's layouts on every target), `tools/test_android_parity.py` (the Android app against the desktop builds);
+- **Halo 2 and Halo 3 in the shared code:** `tools/test_halo2_mode.py` (the mode compiled in only with `HALO_HALO2`), `tools/test_halo2_hooks_reviewed.py` (every Halo 2 hook in Halo 1's code asks the mode).
+
+The other `tools/test_*.py` files are the tests of single fixes and features: each was written for a bug that is fixed, or a feature whose code has settled. They stay in the tree and still run by hand (`python3 -m pytest -q tools/test_<name>.py`), and `tools/safety_net.py` runs every one CI doesn't. Run the ones near a change before you send it. Some that left the list on 12-30 and where they run now:
+
+- `tools/test_host_fuzz.py`: `fuzz.yml` replays its saved inputs every night before it fuzzes, so the Build doesn't do it again;
+- `tools/test_render_device_calltrace.py`, `tools/test_rd_lower.py`, `tools/test_draw_hash_forms.py`: the renderer gate's, run when a file moves onto the renderer interface ([renderer-gate.md](renderer-gate.md));
+- `tools/test_tag_swap_tables_current.py`: it needs a console build and the maps, so in CI it only skipped.
+
+A test goes on the list only when it guards something in the list above, or a break that has happened twice. A test for one fix stays off it.
 
 ## What isn't in CI
 
-- **Fuzz** runs in CI only. A pull request replays the saved inputs; `fuzz.yml` looks for new crashes every night, on `main`, never on someone else's pull request. Nobody has to run it by hand.
+- **Fuzz** runs in `fuzz.yml` only: every night, on `main`, it replays each target's saved inputs and then looks for new crashes, never on someone else's pull request. Nobody has to run it by hand.
 - **Determinism** (`tools/test_determinism.py`, a recorded Blood Gulch game replayed) needs maps. Maps never go into CI, a cache or an artifact, so no CI job runs it. It runs on a machine that has the maps, as part of the safety net below, and a pull request doesn't have to show it.
 - **Draw hashes** (`tools/draw_hash.py`) and the renderer gate and picture checks are for changes to the shared renderer core only: [renderer-gate.md](renderer-gate.md). They need maps too, so they run by hand.
 - **Pull request text** is a few lines: what changed and how it was tested.

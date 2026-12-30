@@ -8159,6 +8159,7 @@ static void unit_refresh_illumination(
 	return;
 }
 
+/* checked against the retail Xbox game (0x0003c610): the same */
 static short unit_weapon_next_index(
 	long unit_index,
 	short current_index,

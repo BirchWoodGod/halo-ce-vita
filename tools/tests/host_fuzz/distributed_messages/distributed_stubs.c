@@ -94,6 +94,10 @@ void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_heard(int allowed) { (void)allowed; }
 void opence_wire_shield_look_new_game(void);
 void opence_wire_shield_look_new_game(void) { }
+void opence_wire_kill_feed_heard(int allowed);
+void opence_wire_kill_feed_heard(int allowed) { (void)allowed; }
+void opence_wire_kill_feed_new_game(void);
+void opence_wire_kill_feed_new_game(void) { }
 /* (no machine joined with the lobby bit, so no 113 is sent) */
 int opence_wire_host_machine_reads_shield_look(long machine_index);
 int opence_wire_host_machine_reads_shield_look(long machine_index) { (void)machine_index; return 0; }
@@ -346,6 +350,8 @@ long net_monitor_layout_bytes(void);
 long net_monitor_layout_bytes(void) { return 0; }
 long net_monitor_message_in(void);
 long net_monitor_message_in(void) { return 0; }
+void latency_meter_host_tick(long game_time);
+void latency_meter_host_tick(long game_time) { (void)game_time; }
 long net_monitor_message_out(void);
 long net_monitor_message_out(void) { return 0; }
 long net_monitor_notice(void);
@@ -661,6 +667,10 @@ long content_sha256_add(void);
 long content_sha256_add(void) { return 0; }
 long content_sha256_end(void);
 long content_sha256_end(void) { return 0; }
+long area_of_effect_cause_damage(void);
+long area_of_effect_cause_damage(void) { return 0; }
+long damage_replay_dying_regions(void);
+long damage_replay_dying_regions(void) { return 0; }
 
 /* (game_allegiance.c's, for co-op's kill counts: a world where no
 allegiance ever changed, so a team is its own friend and every other team's
