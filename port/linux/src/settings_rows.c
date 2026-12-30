@@ -240,7 +240,8 @@ static const char *const hdr_peak_names[] = { "AUTO", "400", "600", "800", "1000
 #ifdef HALO_HD_BUTTONS
 /* the prompts' buttons (ui_overlay.c): input.button_style's, input.button_look's
 and input.hud_buttons' */
-static const char *const button_style_choices[] = { "auto", "duke", "xbox", "playstation", "switch", NULL };
+static const char *const button_style_choices[] = { "auto", "duke", "xbox", "xbox_360", "xbox_slim", "playstation",
+	"switch", NULL };
 static const char *const button_look_choices[] = { "gem", "flat", "dark_gems", NULL };
 static const char *const hud_buttons_choices[] = { "classic", "hd", NULL };
 #endif
@@ -289,6 +290,12 @@ static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
 for the battery, and the OLED Deck's 90; DISPLAY follows the slider) */
 static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "0", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90 (OLED)", "DISPLAY", NULL };
+#elif defined(HALO_ANDROID)
+/* (Android's: a handheld's 40 and 45 for the battery, as the Steam Deck's,
+and the 90 and 120 Hz panels'; the display's refresh rate follows the one
+chosen, android64_handheld.c) */
+static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "120", "144", "0", "-1", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90", "120", "144", "DISPLAY", "UNLIMITED", NULL };
 #else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
@@ -618,6 +625,7 @@ static const struct settings_row settings_rows[] =
 	{ 0, "SCOREBOARD LAYOUT", "display.scoreboard_team_layout", _kind_choices, scoreboard_layout_choices,
 	  scoreboard_layout_names, 0, 0 },
 	{ 0, "SCOREBOARD PANEL", "display.scoreboard_background", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "CO-OP KILLS AND DEATHS", "display.coop_scoreboard_stats", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "POWERUP TIMERS", "display.powerup_timers", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "MATCH TIMER", "display.match_timer", _kind_choices, match_timer_choices, NULL, 0, 0 },
 	{ 0, "FOLLOW CAMERA", "display.follow_camera", _kind_choices, follow_camera_choices, NULL, 0, 0 },
@@ -1775,6 +1783,8 @@ static const struct
 	  "Show team games by team, or all players by score." },
 	{ "display.scoreboard_background",
 	  "Draw a panel behind the scoreboard." },
+	{ "display.coop_scoreboard_stats",
+	  "Show kills and deaths on the co-op scoreboard." },
 	{ "display.scoreboard_icons",
 	  "Platform logos and the Delta mark beside names. Off shows just names and scores." },
 	{ "display.powerup_timers",

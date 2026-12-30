@@ -32,6 +32,7 @@ port/android/host/host_vk_texture.c                                 platform/and
 port/android/host/host_vk_visibility.c                              platform/android  android-host    vulkan
 
 # port/android/native64
+port/android/native64/android64_handheld.c                          platform/android  android64
 port/android/native64/android64_main.c                              platform/android  android64
 port/android/native64/android64_spv3.c                              modes/spv3        android64
 port/android/native64/android64_steam_secret.c                      steam             android64
