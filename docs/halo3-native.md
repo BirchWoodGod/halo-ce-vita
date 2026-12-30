@@ -117,3 +117,21 @@ do and checks:
   builds. It is proven one piece at a time on replays. The network names
   tags by `native_tag_key`. When N3 replaces the make's consumers, the
   make is no longer needed on a server.
+
+## Surface order on large maps with one cluster
+
+Koi Swamp (#4544) puts the whole level in one cluster. The desktop build
+holds 1,045,483 surfaces for this map. A view can draw 131,072. Sorting
+along the longest axis spent that allowance at one end of the map. The
+missing floor exposed the glowing jade statue before it rose.
+
+When a single cluster exceeds the view limit, the level builder now ranks
+groups of 1,024 consecutive surfaces by the mean area of their bounding
+boxes. Broad surfaces such as the floor come first. Keeping neighbors
+together reduces the number of separate draws. Menus and levels with
+multiple clusters keep their existing order. The limits still apply, so
+smaller details can be missing.
+
+To check the floor, start local split-screen Slayer on Koi Swamp. Run
+`@goto 8.5 44 0.35 260 -12` and look just right of the first player's
+reticle. The ground should cover the statue. Leave all materials enabled.

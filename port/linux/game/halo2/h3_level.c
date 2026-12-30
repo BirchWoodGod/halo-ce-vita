@@ -13333,6 +13333,31 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				s[k].center = 1.0e7f + sqrtf(0.25f * (s[k].bounds[0] + s[k].bounds[3]) * (s[k].bounds[0] + s[k].bounds[3]) +
 					0.25f * (s[k].bounds[1] + s[k].bounds[4]) * (s[k].bounds[1] + s[k].bounds[4]));
 		}
+		/* Koi Swamp (#4544) has one cluster. The far end of the map used up
+		the frame's surface list before the floor above the jade statue.
+		Rank contiguous groups by mean bounding box area so broad surfaces
+		draw first without scattering each material across many draws. */
+		if (s && !build->menu_level && build->cluster_count == 1 && n > HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		{
+			enum { GROUP_SIZE = 8 * MAXIMUM_SUBCLUSTER_SURFACES };
+
+			for (k = 0; k < n; k += GROUP_SIZE)
+			{
+				long j, end = n - k < GROUP_SIZE ? n : k + GROUP_SIZE;
+				float area = 0.0f;
+
+				for (j = k; j < end; j++)
+				{
+					float const *b = s[j].bounds;
+					float x = b[3] - b[0], y = b[4] - b[1], z = b[5] - b[2];
+
+					area += x * y + y * z + z * x;
+				}
+				area /= (float)(end - k);
+				for (j = k; j < end; j++)
+					s[j].center = isfinite(area) ? -area : 0.0f;
+			}
+		}
 		if (n && s)
 			qsort(s, n, sizeof(*s), surface_ref_compare);
 		if (HALO_ENV_TICK("HALO_H3_DEBUG"))
