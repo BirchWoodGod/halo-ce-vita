@@ -2856,6 +2856,10 @@ static const struct config_setting config_settings[] =
 		"boom, eye_patch, recession, blind, ghost, sputnik). A map's own scripts\n"
 		"may turn skulls on and off after that. Xbox and Custom Edition maps are\n"
 		"never affected." },
+	{ "game.mcc_nav_points", _config_boolean, "false", "HALO_MCC_NAV_POINTS", _environment_value, _platform_all,
+		"MCC's improved nav points on MCC maps that have them: the trail of markers\n"
+		"to each objective. Off, as MCC ships them; a map may still turn them on.\n"
+		"Xbox and Custom Edition maps are never affected." },
 	{ "game.workshop_steam", _config_boolean, "false", "HALO_WORKSHOP_STEAM", _environment_value, _platform_desktop,
 		"Let the Delta Guide's Workshop get MCC Workshop items itself: through the Steam\n"
 		"client where it downloads them (Windows), else with the game's own Steam\n"
