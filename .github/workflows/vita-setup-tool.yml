@@ -22,6 +22,9 @@ on:
       - port/linux/src/vita_wizard*
       - port/linux/game/halo2/h3_vita_maps.c
       - port/linux/game/halo2/vita_maps_send.c
+      # (the maker: a change to what a level's make writes - its tables, its bind - is a new tool)
+      - port/linux/game/halo2/**
+      - port/linux/game/halo3/**
 
 permissions:
   contents: read
