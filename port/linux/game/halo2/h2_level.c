@@ -2755,6 +2755,114 @@ H2_ALIGN static long described_image(struct build *build, long tag)
 	return image_of(build, count);
 }
 
+/* the name a Halo 2 tag's made bitmaps go under: the tag's short name, and
+where an earlier tag of its group in the map has the same short name, its
+folders too. The made bitmaps are found by name (the texture sidecar's
+entries, the recipes that make them again at load), and two tags of one
+short name were one bitmap to those: MCC's shared map holds every weapon,
+the Brute plasma rifle's red bitmaps\plasma_rifle beside the plasma
+rifle's blue one, and the sidecar gave the plasma rifle the red texture on
+every MCC map. The Xbox maps hold only their own level's weapons. Every
+tag keeps a bitmap of its own: two folders tell most pairs apart ("plasma_rifle
+of brute_plasma_rifle bitmaps"), and a tag whose two folders are an earlier
+same-named tag's as well goes by its whole path. The name depends on the
+map's tags alone, not on what a build made first, so a bitmap made again
+alone gets the same one. (The answer stays good until the fourth call after
+it; the last tags asked are remembered, a level's build asking for the same
+few thousands of times) */
+static void made_tag_folders(char const *full, char const *short_name, char *folder, size_t size)
+{
+	char const *end = short_name > full ? short_name - 1 : full, *start;
+	int levels = 0;
+	char *c;
+
+	for (start = end; start > full; start--)
+	{
+		if (start[-1] == '\\' && ++levels == 2)
+			break;
+	}
+	snprintf(folder, size, "%.*s", (int)(end - start), start);
+	for (c = folder; *c; c++)
+	{
+		if (*c == '\\')
+			*c = ' ';
+	}
+}
+
+char const *h2_made_tag_name(struct h2_cache *cache, long tag)
+{
+	enum { REMEMBERED = 256, ANSWERS = 4 };
+	static struct
+	{
+		struct h2_cache *cache;
+		long tag;
+		char full[256];
+		char name[H2_MADE_TAG_NAME_SIZE];
+	} remembered[REMEMBERED];
+	static char answers[ANSWERS][H2_MADE_TAG_NAME_SIZE];
+	static long next_answer, next_remembered;
+	char *name = answers[next_answer++ % ANSWERS];
+	char const *full = h2_cache_tag_name(cache, tag);
+	char const *short_name;
+	struct h2_cache_tag own;
+	char folder[160];
+	boolean same_name = FALSE, same_folders = FALSE;
+	long i;
+
+	if (!full)
+		full = "";
+	short_name = tag_short_name(full);
+	for (i = 0; i < REMEMBERED; i++)
+	{
+		if (remembered[i].cache == cache && remembered[i].tag == tag && !strcmp(remembered[i].full, full))
+		{
+			snprintf(name, H2_MADE_TAG_NAME_SIZE, "%s", remembered[i].name);
+			return name;
+		}
+	}
+	snprintf(name, H2_MADE_TAG_NAME_SIZE, "%s", short_name);
+	made_tag_folders(full, short_name, folder, sizeof(folder));
+	if (h2_cache_tag_get(cache, tag, &own))
+	{
+		for (i = 0; i < tag && !same_folders; i++)
+		{
+			struct h2_cache_tag t;
+			char const *other;
+			char other_folder[160];
+
+			if (!h2_cache_tag_get(cache, i, &t) || t.group_tag != own.group_tag || (other = h2_cache_tag_name(cache, i)) == NULL ||
+				strcmp(tag_short_name(other), short_name))
+			{
+				continue;
+			}
+			same_name = TRUE;
+			made_tag_folders(other, tag_short_name(other), other_folder, sizeof(other_folder));
+			same_folders = !strcmp(folder, other_folder);
+		}
+	}
+	if (same_folders)
+	{
+		char *c;
+
+		snprintf(name, H2_MADE_TAG_NAME_SIZE, "%s of %s", short_name, full);
+		for (c = name + strlen(short_name) + 4; *c; c++)
+		{
+			if (*c == '\\')
+				*c = ' ';
+		}
+	}
+	else if (same_name)
+		snprintf(name, H2_MADE_TAG_NAME_SIZE, "%s of %s", short_name, folder);
+	if (same_name && getenv("HALO_H2_DEBUG"))
+		fprintf(stderr, "h2 level: %s is made as \"%s\" (an earlier tag has its short name)\n", full, name);
+	i = next_remembered++ % REMEMBERED;
+	remembered[i].cache = cache;
+	remembered[i].tag = tag;
+	snprintf(remembered[i].full, sizeof(remembered[i].full), "%s", full);
+	snprintf(remembered[i].name, H2_MADE_TAG_NAME_SIZE, "%s", name);
+	return name;
+}
+
 /* (a bitmap repeated tile_u times across: its own) */
 H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned char tile_u)
 {
@@ -2764,6 +2872,7 @@ H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned ch
 	unsigned char const *image;
 	struct bitmap *b;
 	char path[256];
+	char const *name;
 
 	struct bitmap described;
 
@@ -2788,10 +2897,11 @@ H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned ch
 	if (tile_u > 1 && !(b->format >= 14 && b->format <= 16))
 		tile_u = 1;
 	b->tile_u = tile_u;
+	name = h2_made_tag_name(build->cache, tag);
 	if (tile_u > 1)
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s x%d", tag_short_name(h2_cache_tag_name(build->cache, tag)), tile_u);
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s x%d", name, tile_u);
 	else
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s", tag_short_name(h2_cache_tag_name(build->cache, tag)));
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s", name);
 	/* (an image past the first: its own) */
 	b->image = (unsigned char)described_image(build, tag);
 	if (b->image)
@@ -3975,7 +4085,7 @@ H2_ALIGN static long alpha_bump_made(struct build *build, long bump_tag, long al
 	if (bump_tag == NONE && alpha_tag == NONE)
 		return NONE;
 	snprintf(path, sizeof(path), "h2\\bitmaps\\%s alpha bump",
-		tag_short_name(h2_cache_tag_name(build->cache, bump_tag != NONE ? bump_tag : alpha_tag)));
+		h2_made_tag_name(build->cache, bump_tag != NONE ? bump_tag : alpha_tag));
 	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
 	{
 		if (!strcmp(build->bitmaps[k].path, path))
@@ -4103,7 +4213,7 @@ H2_ALIGN static long alpha_base_made(struct build *build, long base_tag, long bu
 
 	if (base_tag == NONE)
 		return NONE;
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s %ld cut-out", tag_short_name(h2_cache_tag_name(build->cache, base_tag)), base_tag);
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s %ld cut-out", h2_made_tag_name(build->cache, base_tag), base_tag);
 	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
 	{
 		if (!strcmp(build->bitmaps[k].path, path))
@@ -5012,7 +5122,7 @@ H2_ALIGN static long plasma_glow_bitmap(struct build *build, long shader_tag, un
 	}
 	swizzle_into(pixels, rgba, w, h, 4);
 	free(rgba);
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s plasma", tag_short_name(h2_cache_tag_name(cache, shader_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s plasma", h2_made_tag_name(cache, shader_tag));
 	return bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 }
 
@@ -6030,7 +6140,7 @@ H2_ALIGN static long multipurpose_from_glow(struct build *build, long tag)
 	char path[256];
 	long described = NONE - 1;   /* (NONE - 1: not described) */
 
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s multipurpose", tag_short_name(h2_cache_tag_name(build->cache, tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s multipurpose", h2_made_tag_name(build->cache, tag));
 	/* (of an image past the first: its own, shader_image_variants) */
 	if (described_image(build, tag))
 		snprintf(path + strlen(path), sizeof(path) - strlen(path), " image %ld", described_image(build, tag));
@@ -6167,8 +6277,8 @@ H2_ALIGN static long glow_base_bitmap(struct build *build, long base_tag, long g
 
 	if (base_tag == NONE || glow_tag == NONE || getenv("HALO_H2_MODEL_GLOW_OLD"))
 		return NONE;
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow over", tag_short_name(h2_cache_tag_name(build->cache, base_tag)));
-	snprintf(path + strlen(path), sizeof(path) - strlen(path), " %s", tag_short_name(h2_cache_tag_name(build->cache, glow_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow over", h2_made_tag_name(build->cache, base_tag));
+	snprintf(path + strlen(path), sizeof(path) - strlen(path), " %s", h2_made_tag_name(build->cache, glow_tag));
 	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
 	{
 		if (!strcmp(build->bitmaps[k].path, path))
@@ -6432,7 +6542,7 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 			flat[4 * texel + 2] = 128;
 			flat[4 * texel + 3] = 255;
 		}
-		snprintf(placeholder, sizeof(placeholder), "h2\\bitmaps\\%s bump", tag_short_name(h2_cache_tag_name(build->cache, tag)));
+		snprintf(placeholder, sizeof(placeholder), "h2\\bitmaps\\%s bump", h2_made_tag_name(build->cache, tag));
 		if (image)
 			snprintf(placeholder + strlen(placeholder), sizeof(placeholder) - strlen(placeholder), " image %ld", image);
 		made = bitmap_made(build, placeholder, 4, 4, 11, 0, 0, flat, 4 * 4 * 4);
@@ -6725,7 +6835,7 @@ H2_ALIGN static int shader_specular_made_image(struct build *build, struct shade
 				side *= 2;
 		}
 	}
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s specular", tag_short_name(h2_cache_tag_name(build->cache, s->h2_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s specular", h2_made_tag_name(build->cache, s->h2_tag));
 	if (s->image)
 		snprintf(path + strlen(path), sizeof(path) - strlen(path), " image %d", (int)s->image);
 	/* (described: whether its mask is made follows from the base map's
@@ -7152,7 +7262,7 @@ H2_ALIGN static long three_channel_glow_bitmap(struct build *build, long tag, un
 
 	if (!rgba)
 		return NONE;
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", tag_short_name(h2_cache_tag_name(build->cache, tag)), colour & 0xFFFFFFUL);
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", h2_made_tag_name(build->cache, tag), colour & 0xFFFFFFUL);
 	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
 	{
 		if (!strcmp(build->bitmaps[k].path, path))
@@ -7194,7 +7304,7 @@ H2_ALIGN static long three_channel_colours_bitmap(struct build *build, long tag,
 
 	if (!rgba)
 		return NONE;
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s channels %06lx %06lx %06lx", tag_short_name(h2_cache_tag_name(build->cache, tag)),
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s channels %06lx %06lx %06lx", h2_made_tag_name(build->cache, tag),
 		colours[0] & 0xFFFFFFUL, colours[1] & 0xFFFFFFUL, colours[2] & 0xFFFFFFUL);
 	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
 	{
@@ -7453,7 +7563,7 @@ H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned 
 	if (!rgba)
 		rgba = compressed ? xbox_image_bgra_any(build, tag, &w, &h, &xbox_format) : xbox_image_bgra(build, tag, &w, &h, &xbox_format);
 
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s %06lx%s", tag_short_name(h2_cache_tag_name(build->cache, tag)), colour,
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s %06lx%s", h2_made_tag_name(build->cache, tag), colour,
 		grey_by_alpha ? " decal" : "");
 	for (i = 0; i < build->bitmap_count; i++)
 	{
@@ -7515,7 +7625,7 @@ H2_ALIGN static long detailed_bitmap(struct build *build, long tag, long detail_
 	if (!detail)
 		detail = xbox_image_bgra(build, detail_tag, &dw, &dh, &xbox_format);
 	snprintf(name, sizeof(name), "%s", tag_short_name(h2_cache_tag_name(build->cache, detail_tag)));
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s x2 %s %06lx", tag_short_name(h2_cache_tag_name(build->cache, tag)), name, colour);
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s x2 %s %06lx", h2_made_tag_name(build->cache, tag), name, colour);
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		if (!strcmp(build->bitmaps[i].path, path))
@@ -7629,7 +7739,7 @@ H2_ALIGN static long multichannel_glass_bitmap(struct build *build, long shader_
 	for (k = 0; k < 3; k++)
 		tint[k] = shader_vertex_constant(build, vertices, vertex_count, 4, (int)k, 1.0f);
 	brightness = shader_vertex_constant(build, vertices, vertex_count, 6, 3, 1.0f);
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s multichannel", tag_short_name(h2_cache_tag_name(cache, shader_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s multichannel", h2_made_tag_name(cache, shader_tag));
 	for (k = 0; k < build->bitmap_count; k++)
 	{
 		if (!strcmp(build->bitmaps[k].path, path))
@@ -8277,7 +8387,7 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 		{
 			char path[256];
 
-			snprintf(path, sizeof(path), "h2\\bitmaps\\%s multipurpose", tag_short_name(h2_cache_tag_name(build->cache, multi)));
+			snprintf(path, sizeof(path), "h2\\bitmaps\\%s multipurpose", h2_made_tag_name(build->cache, multi));
 			if (!strcmp(build->bitmaps[v->multipurpose_bitmap].path, path))
 				v->multipurpose_bitmap = multipurpose_from_glow(build, multi);
 		}
@@ -8360,7 +8470,7 @@ H2_ALIGN static long hologram_bitmap(struct build *build, long tag, unsigned lon
 	char path[256];
 	long i;
 
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s hologram %06lx%s", tag_short_name(h2_cache_tag_name(build->cache, tag)), colour,
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s hologram %06lx%s", h2_made_tag_name(build->cache, tag), colour,
 		build->hologram_real_pass ? " pass" : "");
 	for (i = 0; i < build->bitmap_count; i++)
 	{
@@ -9808,7 +9918,7 @@ plasma_done:;
 					pixels[2 * k] = (unsigned char)(texel & 0xFF);
 					pixels[2 * k + 1] = (unsigned char)(texel >> 8);
 				}
-				snprintf(path, sizeof(path), "h2\\bitmaps\\%s glass", tag_short_name(h2_cache_tag_name(build->cache, tag)));
+				snprintf(path, sizeof(path), "h2\\bitmaps\\%s glass", h2_made_tag_name(build->cache, tag));
 				s->bitmap = bitmap_made(build, path, 4, 4, 9, 0, 0, pixels, 4 * 4 * 2);
 				s->blend = 0;
 				/* (a lit one's: two_add_env_illum adds its self_illum_map

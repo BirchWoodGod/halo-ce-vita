@@ -2088,7 +2088,7 @@ H2_ALIGN static short h2w_meter_shader_made(struct build *build, long shader_tag
 	}
 	swizzle_into(pixels, argb, w, h, 4);
 	free(argb);
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s meter", tag_short_name(h2_cache_tag_name(cache, shader_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s meter", h2_made_tag_name(cache, shader_tag));
 	b = bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 	if (b == NONE)
 		return NONE;
@@ -2392,9 +2392,9 @@ H2_ALIGN static short h2w_plasma_masked_made(struct build *build, long shader_ta
 	swizzle_into(pixels, rgba, w, h, 4);
 	free(rgba);
 	if (current)
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", tag_short_name(h2_cache_tag_name(cache, mask)), current_colour);
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", h2_made_tag_name(cache, mask), current_colour);
 	else
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow", tag_short_name(h2_cache_tag_name(cache, mask)));
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow", h2_made_tag_name(cache, mask));
 	b = bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 	if (b == NONE)
 		return NONE;
