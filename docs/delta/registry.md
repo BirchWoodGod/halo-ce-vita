@@ -414,7 +414,7 @@ build; take the next free one here first.
 | 56 | (connection streams) | a dedicated server's playlist |
 | 57 | `h2_build_stamp` | the host's build stamp |
 | 58 | (connection streams) | the lobby's nameplates |
-| 59 | `h2_boot_request` | held: a client's ask that its host boot a betrayer (`h2_betrayal.c`) |
+| 59 | `h2_boot_request` | a client's ask that its host boot a betrayer (`h2_betrayal.c`) |
 | 60 | `h3_appearance` | Halo 3's appearances |
 | 62 | `h3_equipment` | Halo 3's equipment |
 | 63 | `h3_host_migration` | Halo 3's host migration |
