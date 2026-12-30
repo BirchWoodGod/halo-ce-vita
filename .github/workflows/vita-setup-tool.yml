@@ -65,9 +65,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Release
         run: python3 tools/ci_build.py macos release
-      # (tarred, so that the application keeps its links and modes)
+      # (the application named as the tool's window is - its name in Finder and the menu bar -, signed again for its own
+      # name, as the build signed it; then tarred, so that it keeps its links and modes)
       - name: The tool's folder
-        run: tar -C dist -cf warthog-vita-setup-macos.tar chupathingyce-macos-release
+        run: |
+          d=dist/chupathingyce-macos-release
+          mv "$d/ChupathingyCE.app" "$d/Warthog Vita Setup.app"
+          plist="$d/Warthog Vita Setup.app/Contents/Info.plist"
+          plutil -replace CFBundleName -string "Warthog Vita Setup" "$plist"
+          plutil -replace CFBundleDisplayName -string "Warthog Vita Setup" "$plist"
+          codesign --force --deep --sign - "$d/Warthog Vita Setup.app"
+          codesign --verify --deep "$d/Warthog Vita Setup.app"
+          tar -C dist -cf warthog-vita-setup-macos.tar chupathingyce-macos-release
       - uses: actions/upload-artifact@v4
         with:
           name: warthog-vita-setup-macos
