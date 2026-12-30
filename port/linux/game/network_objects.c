@@ -1596,7 +1596,8 @@ void network_objects_client_asked(
 (not players' living units, which have their own messages, nor what is
 attached or carried), NONE for none */
 static long distributed_host_placed_object(
-	long absolute_index)
+	long absolute_index,
+	boolean include_wrecks)
 {
 	long object_index = objects_host_told[absolute_index];
 	struct object_datum *object;
@@ -1608,7 +1609,9 @@ static long distributed_host_placed_object(
 		return NONE;
 	/* (out of the map, where nobody sees it: a body fallen through the
 	ground falls on for good, ever faster, never at rest) */
-	if (TEST_FLAG(object->object.flags, _object_outside_of_map_bit))
+	if (TEST_FLAG(object->object.flags, _object_outside_of_map_bit) &&
+		!(include_wrecks && object->object.type == _object_type_vehicle &&
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) && network_coop_active()))
 		return NONE;
 	if (TEST_FLAG(_object_mask_unit, object->object.type) && unit_get(object_index)->unit.player_index != NONE &&
 		!TEST_FLAG(object->object.damage_flags, _object_dead_bit))
@@ -1812,10 +1815,11 @@ static void distributed_host_send_states(
 	/* the moving ones, and those at rest now that were not */
 	for (absolute_index = 0; absolute_index < told_count; absolute_index++)
 	{
-		long object_index = distributed_host_placed_object(absolute_index);
+		long object_index = distributed_host_placed_object(absolute_index, TRUE);
 		boolean was_moving = objects_host_state_moving[absolute_index];
 		boolean at_rest;
-		boolean new_item;
+		boolean new_rest;
+		boolean outside;
 
 		objects_host_state_moving[absolute_index] = FALSE;
 		if (object_index == NONE)
@@ -1823,18 +1827,23 @@ static void distributed_host_send_states(
 			objects_host_last_objects[absolute_index] = NONE;
 			continue;
 		}
-		at_rest = TEST_FLAG(object_get(object_index)->object.flags, _object_at_rest_bit);
+		/* A co-op vehicle can die in another BSP (b40). Send its death
+		like a stop, including the repeats, without streaming its motion
+		or putting it in the resting rotation. While alive it was skipped
+		above, so its first dead state is new even if it never moved. */
+		outside = TEST_FLAG(object_get(object_index)->object.flags, _object_outside_of_map_bit);
+		at_rest = outside || TEST_FLAG(object_get(object_index)->object.flags, _object_at_rest_bit);
 		/* (an item new here and at rest at once, as a map's item spawn often
 		is, goes out as one come to rest does: older clients took no rest
 		from its creation, and let it fall from there, through the floor) */
-		new_item = objects_host_last_objects[absolute_index] != object_index &&
-			TEST_FLAG(_object_mask_item, object_get(object_index)->object.type);
+		new_rest = objects_host_last_objects[absolute_index] != object_index &&
+			(outside || TEST_FLAG(_object_mask_item, object_get(object_index)->object.type));
 		/* (one at rest that moved goes out as a moving one; its state still
 		says at rest, so a client puts it there at once) */
-		if (distributed_host_moved_at_rest(absolute_index, object_index))
+		if (distributed_host_moved_at_rest(absolute_index, object_index) && !outside)
 			at_rest = FALSE;
 		objects_host_state_moving[absolute_index] = !at_rest;
-		if (at_rest && (was_moving || new_item))
+		if (at_rest && (was_moving || new_rest))
 			objects_host_rest_times[absolute_index] = game_time_get();
 		if (at_rest && !distributed_host_rest_state_due(absolute_index))
 			continue;
@@ -1847,7 +1856,7 @@ static void distributed_host_send_states(
 		long object_index;
 
 		absolute_index = (objects_host_resting_cursor + step) % told_count;
-		object_index = distributed_host_placed_object(absolute_index);
+		object_index = distributed_host_placed_object(absolute_index, FALSE);
 		if (object_index == NONE || !TEST_FLAG(object_get(object_index)->object.flags, _object_at_rest_bit))
 			continue;
 		resting++;
@@ -3812,7 +3821,8 @@ static void distributed_client_dead_biped(
 }
 
 /* client: a vehicle the host says is dead is destroyed here too, with its
-explosion. No killing blow comes for vehicles, only for bipeds. */
+explosion and as the wreck it leaves. No killing blow comes for vehicles,
+only for bipeds. */
 static void distributed_client_dead_vehicle(
 	long object_index)
 {
@@ -3823,6 +3833,9 @@ static void distributed_client_dead_vehicle(
 		return;
 	unit_kill_no_statistics(object_index);
 	object_damage_update(object_index);
+	/* (unless its tag destroys it at once: gone) */
+	if (object_try_and_get_and_verify_type(object_index, _object_mask_vehicle))
+		damage_replay_dying_regions(object_index);
 }
 
 /* Client: the velocity that stays on the path of the host's positions for
