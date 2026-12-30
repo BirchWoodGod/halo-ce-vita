@@ -487,6 +487,11 @@ HALO_CONSOLE_GAME_PICKER
 	name players know it by: 0 past the last) and
 	console_campaign_missing_words (what a campaign with no mission on the
 	console says)
+HALO_CONSOLE_STAMP_WORDS
+	a console build's own words for a Halo 2 / Halo 3 game left because
+	the other machine's build stamp differs (h2_net_stamp.c), in place of
+	"a newer/older version ... update": a string, for a build that knows
+	its Halo 2 and Halo 3 builds and the PCs' differ for now
 HALO_CONSOLE_LEVELS_CLOSED
 	a console build that leaves some Halo 2 / Halo 3 levels closed (a
 	preview without the campaigns, the levels that do not fit the console's
