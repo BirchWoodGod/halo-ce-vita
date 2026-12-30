@@ -420,11 +420,15 @@ source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
 source/interface/hud_nav_points.c ff493b3ea82e6b72
 source/interface/hud_unit.c ad6f949b7a58fd14
 source/interface/interface.c 2058f4bb7e5b83d4
+source/interface/motion_sensor.c 0d9249e71f80738a
+source/interface/motion_sensor.c 12f456bd595420d7
 source/interface/motion_sensor.c 159a5f783a431d07
 source/interface/motion_sensor.c 6542d352a671bdb5
 source/interface/motion_sensor.c 92eee2dc16fe7c87
 source/interface/motion_sensor.c 9544f4209b67e96f
+source/interface/motion_sensor.c b1db03a177bedeca
 source/interface/motion_sensor.c c8e3dc43def376c7
+source/interface/motion_sensor.c cb2cf04a613acb6b
 source/interface/motion_sensor.c dad3d56a81c06dbf
 source/interface/motion_sensor.c dfba7781399c6ca1
 source/interface/player_ui.c f8330a5733326da8
