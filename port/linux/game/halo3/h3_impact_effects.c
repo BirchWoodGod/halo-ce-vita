@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries.h"
 #include "h3_impact_effects.h"
 #include "h2_make_state.h"
+#include "../halo2/made_bind.h"
 #include "tag_files/tag_files.h"
 #include "tag_files/tag_groups.h"
 
@@ -77,6 +78,35 @@ void h3_impact_effects_clear(void)
 	impact_effects_made = NULL;
 #else
 	memset(&impact_effects, 0, sizeof(impact_effects));
+#endif
+}
+
+/* (the bind, made_bind.h: a level loaded with no make - the Vita's from a PC-made level) the lines as the make left
+them; where each effect's tag is, found again by name */
+void h3_impact_effects_bind(struct made_bind *bind)
+{
+	long e;
+
+	if (!made_bind_writing(bind))
+	{
+		h3_impact_effects_clear();
+		for (e = 0; e < MAXIMUM_EFFECTS; e++)
+			effect_tags[e] = NONE;
+	}
+#if defined(HALO_VITA)
+	/* (its room made to read into, a writer's too when it made none: the bind keeps the table whole) */
+	if (!impact_effects_made)
+	{
+		if (!(impact_effects_made = (malloc)(sizeof(*impact_effects_made))))
+		{
+			made_bind_fail(bind, "the impact effects: no room");
+			return;
+		}
+		memset(impact_effects_made, 0, sizeof(*impact_effects_made));
+	}
+	made_bind_plain(bind, "impact_effects", impact_effects_made, (unsigned long)sizeof(*impact_effects_made));
+#else
+	MADE_BIND_PLAIN(bind, impact_effects);
 #endif
 }
 
