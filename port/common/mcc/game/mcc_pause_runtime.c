@@ -149,6 +149,11 @@ static long mcc_pause_art_add(short width, short height, enum mcc_pause_art_kind
     art->width=width;art->height=height;art->kind=kind;art->asset=NONE;
     art->handle=(0x5A00UL<<16)|(pause_runtime.original_count+pause_runtime.art_count-1);
     snprintf(art->name,sizeof(art->name),"mcc_pause\\art_%d_%dx%d",(int)kind,(int)width,(int)height);
+    /* (the A and B pictures named as ui.map's, so the menus draw the keys or
+     * the device's buttons over them as over the stock pause menu's:
+     * menu_tags.c's pc_menu_key_cap_button) */
+    if (kind == MCC_PAUSE_ART_BUTTON_A || kind == MCC_PAUSE_ART_BUTTON_B)
+        snprintf(art->name,sizeof(art->name),"mcc_pause\\%c_butn_sm",kind == MCC_PAUSE_ART_BUTTON_A ? 'a' : 'b');
     art->sequence.bitmap_count=kind==MCC_PAUSE_ART_HIGHLIGHT?2:1;
     art->group.sequences.count=1;art->group.sequences.address=&art->sequence;
     art->group.bitmaps.count=art->sequence.bitmap_count;art->group.bitmaps.address=art->frames;

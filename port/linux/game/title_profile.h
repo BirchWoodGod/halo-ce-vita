@@ -1,12 +1,13 @@
 /*
 TITLE_PROFILE.H
 
-(Halo 2 mode) a player's profile for each other Halo game the mode plays:
-one store in the player's one profile folder (titles.txt, under their one
-Delta identity), kept on this machine whether online or not. Each game is
-its Delta title number (2 Halo 2, 3 Halo 3) and keeps its own fields - a
-field a line of text, "<title> <field> <value>" - so a game adds what it
-customizes (Halo 2's appearance; Halo 3's armor) without a new file.
+A player's profile for each Halo game beyond the profile itself: one store
+in the player's one profile folder (titles.txt, under their one Delta
+identity), kept on this machine whether online or not. Each game is its
+Delta title number (1 Halo 1, 2 Halo 2, 3 Halo 3) and keeps its own fields
+- a field a line of text, "<title> <field> <value>" - so a game adds what
+it customizes (Halo 2's appearance; Halo 3's armor; Halo 1's appearance
+sync, appearance_sync.c) without a new file.
 
 A game's first field set also keeps the name the profile had then
 ("<title> name ..."), the profile's own.
@@ -19,6 +20,7 @@ A game's first field set also keeps the name the profile had then
 
 enum
 {
+	TITLE_PROFILE_HALO1 = 1,
 	TITLE_PROFILE_HALO2 = 2,
 	TITLE_PROFILE_HALO3 = 3,
 	/* (the longest value a field keeps) */

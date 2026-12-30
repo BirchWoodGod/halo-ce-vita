@@ -66,6 +66,7 @@ being hit looks and feels like on the clients).
 #include "network_rules.h"
 #include "line_of_sight.h"
 #include "mcc_grenades.h"
+#include "mcc_damage.h"
 #include "network_damage_checks.h"
 #if defined(HALO_STUBBS_LIMITS) && defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #include "stubbs_mode.h"
@@ -3583,6 +3584,17 @@ static boolean distributed_report_valid(
 	else
 	{
 		REPORT_REFUSED("shape");
+	}
+	/* ... and area damage of a weapon or a grenade that MCC's flag 15
+	spares a player's unit from, in campaign and co-op (mcc_damage.c; the
+	engine's area damage loop skips it, which a report skips too): dropped
+	quietly, as the host would deal none */
+	if (area && !melee && !collision &&
+		mcc_damage_spares_player(&damage_effect_definition_get(report->damage.definition_index)->damage,
+			report->object_index))
+	{
+		damage_report_refused_quietly = TRUE;
+		REPORT_REFUSED("spared");
 	}
 	/* ... no harder than it can be (all of it, but an airborne melee
 	blow's) */

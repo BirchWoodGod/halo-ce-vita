@@ -71,6 +71,11 @@ void dedicated_server_get_status(struct dedicated_status *status);
 long dedicated_playlist_count(void);
 char const *dedicated_playlist_map(long entry);
 char const *dedicated_playlist_variant(long entry);
+/* the entry being played (NONE for a command's game, or no playlist) */
+long dedicated_playlist_entry(void);
+/* (server_votes.c's) the entry the lobby's vote chose, played after this
+carnage report in place of the next; NONE for none */
+void dedicated_server_vote_next(long entry);
 
 /* a map (as a playlist names it) and game type played next, at once: the
 game in progress ends; then the playlist goes on where it was */

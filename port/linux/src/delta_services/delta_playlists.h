@@ -53,8 +53,15 @@ struct delta_playlist
 	int minimum_players;
 	int maximum_players;
 	int largest_party;
-	/* players searching it now */
+	/* players searching it now, and in its games now (0: the site doesn't
+	say) */
 	int searching;
+	int playing;
+	/* (Halo 2's hopper rules) this copy's level in it (1 to 50, 0 none
+	yet), the access level it needs (0 to 7), listed to everyone anyway */
+	int level;
+	int required_level;
+	int always_listed;
 };
 
 /* the playlists for a title, up to most: the count (0 none), or

@@ -72,6 +72,8 @@ enum
 	SERVER_LINK_MATCH_PLAYERS = 16,
 	SERVER_LINK_MATCH_ID_SIZE = 33,
 	SERVER_LINK_MATCH_TEXT_SIZE = 64,
+	/* a veto's next picks, at most */
+	SERVER_LINK_MATCH_PICKS = 3,
 	SERVER_LINK_TICKET_SIZE = 128,
 	/* server_link_take_match's news */
 	SERVER_LINK_MATCH_NEW = 1,
@@ -107,6 +109,14 @@ struct server_link_match
 	unsigned int expires;
 	int player_count;
 	struct server_link_match_player players[SERVER_LINK_MATCH_PLAYERS];
+	/* the playlist's veto (0 vetoes: none), its seconds and share, and the
+	picks that replace a vetoed one, in turn */
+	int vetoes;
+	int veto_seconds;
+	int veto_percent;
+	int pick_count;
+	char pick_maps[SERVER_LINK_MATCH_PICKS][SERVER_LINK_MATCH_TEXT_SIZE];
+	char pick_game_types[SERVER_LINK_MATCH_PICKS][SERVER_LINK_MATCH_TEXT_SIZE];
 };
 
 /* (the main thread's) what the site said of matchmaking since last asked:

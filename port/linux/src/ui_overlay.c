@@ -520,6 +520,8 @@ static int posix_font(int font)
 	case UI_FONT_MENU: return POSIX_UI_FONT_MENU;
 	case UI_FONT_MENU_SMALL: return POSIX_UI_FONT_MENU_SMALL;
 	case UI_FONT_TITLE: return POSIX_UI_FONT_TITLE;
+	case UI_FONT_ONLINE_TITLE: return POSIX_UI_FONT_ONLINE_TITLE;
+	case UI_FONT_ONLINE: return POSIX_UI_FONT_ONLINE;
 	default: return POSIX_UI_FONT_REGULAR;
 	}
 }
@@ -614,7 +616,7 @@ static int glyph_font(int font, unsigned int codepoint)
 {
 	player_fonts_check();
 	if ((font == POSIX_UI_FONT_MENU || font == POSIX_UI_FONT_MENU_SMALL || font == POSIX_UI_FONT_TITLE ||
-		font == POSIX_UI_FONT_TITLE_CYBORG) &&
+		font == POSIX_UI_FONT_TITLE_CYBORG || font == POSIX_UI_FONT_ONLINE_TITLE || font == POSIX_UI_FONT_ONLINE) &&
 		codepoint > ' ' && !posix_ui_font_has(font, codepoint))
 	{
 		return POSIX_UI_FONT_BOLD;

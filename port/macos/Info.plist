@@ -33,6 +33,12 @@
 	to talk or open mic), never when the game starts -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Chupathingy uses the microphone for voice chat, only while you talk. Nothing is recorded.</string>
+	<!-- System Link and Direct IP on the local network: macOS asks the
+	player the first time the game finds or joins a game there. Discovery
+	is plain UDP broadcast, so no NSBonjourServices; and macOS needs no
+	multicast entitlement for it (Apple's TN3179: iOS alone does) -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Finds and joins games on your local network.</string>
 	<!-- internet play invite links (halo://), and Discord starting the game
 	for a friend's Join (discord-<discord.application_id>://, the default
 	application's: port/linux/src/discord_register.h) -->

@@ -30,7 +30,8 @@ knobs change only what is drawn, so the hashes must still agree. With
 --display-extras the replays turn on the display settings that only change
 this machine's view (DISPLAY_EXTRAS: the death camera kept on the body, the
 scoreboard always up, other players drawn red, the cameras following the
-recording's aim), and must agree too. A replay counts as a local game for
+recording's aim, models' detail picked as the Xbox does instead of by
+distance), and must agree too. A replay counts as a local game for
 them (render.c's render_tuning), so every one goes as far as it can. The
 replays must log that the replay camera is on and the recording must not,
 so --display-extras fails on a build without debug.replay_camera.
@@ -124,6 +125,9 @@ DISPLAY_EXTRAS = {
     "HALO_AUTO_SCOREBOARD": "always",
     "HALO_REPLAY_CAMERA": "true",
     "HALO_SIMPLE_COLORS": "true",
+    # (on by default: the replays pick models' detail as the Xbox does, by
+    # their depth in the view, and the recording by their distance)
+    "HALO_LOD_BY_DISTANCE": "false",
 }
 
 
