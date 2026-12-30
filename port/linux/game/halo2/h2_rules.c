@@ -1926,7 +1926,11 @@ boolean h2_rules_throw_kept(
 {
 	struct unit_datum *unit = unit_try_and_get(unit_index);
 
-	return unit && h2_rules_level() && unit->unit.player_index != NONE && unit->unit.actor_index == NONE;
+	boolean kept = unit && h2_rules_level() && unit->unit.player_index != NONE && unit->unit.actor_index == NONE;
+
+	if (kept && getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: unit %08lx's grenade released: thrown (a player's throw is never cut short)", (long)game_time_get(), (unsigned long)unit_index);
+	return kept;
 }
 
 /* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
