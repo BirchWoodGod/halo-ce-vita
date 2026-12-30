@@ -46,8 +46,7 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 ## What works
 
-- The 64-bit macOS, Linux and Windows builds, the 32-bit Linux build
-  made with `configure.py --halo2`, and early on the 64-bit Android app
+- The 64-bit Windows, Mac and Linux builds, and early on the Android app
   ([On Android](#on-android)).
 - Online: Halo 2 games show in Halo 2's own game list, a
   Halo 2 game hosts other machines, and a 64-bit dedicated server built

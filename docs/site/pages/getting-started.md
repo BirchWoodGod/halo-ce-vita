@@ -36,7 +36,7 @@ On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/r
 
 The Steam button opens Steam's menu, not the Delta Guide. Use **DELTA** in the pause menu instead.
 
-**Android.** Unzip the download and install the `.apk` inside. Your phone may ask you to allow installs from your browser or file manager first. Copy your disc image to the phone, start Chupathingy and pick the disc image. A new version installs over the old one and keeps your saves.
+**Android.** Open the `.apk` to install it. Your phone may ask you to allow installs from your browser or file manager first. Copy your disc image to the phone, start Chupathingy and pick the disc image. A new version installs over the old one and keeps your saves.
 
 **FreeBSD.** Run `pkg install sdl3`, unzip the download and start `chupathingy`.
 
