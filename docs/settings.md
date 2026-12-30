@@ -613,6 +613,8 @@ OpenGL. See [Help](play/fixing-problems.md#black-screen-or-a-crash-at-start).
 What we know is different from OpenGL:
 
 - The CRT filter (`display.crt_filter`) is bgfx only.
+- Dithering (`display.dithering`, off by default) is bgfx only. It hides the
+  steps in skies, fog and glows in a fine, still grain. DITHERING in ALL.
 - With SPV3 on Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, its effects
   that need depth don't draw. See [SPV3](spv3.md#what-works-and-what-doesnt-yet).
 - The 32-bit builds and the consoles don't have it. FreeBSD has it on
