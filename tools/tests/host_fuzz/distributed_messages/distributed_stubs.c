@@ -661,6 +661,8 @@ long content_sha256_add(void);
 long content_sha256_add(void) { return 0; }
 long content_sha256_end(void);
 long content_sha256_end(void) { return 0; }
+long area_of_effect_cause_damage(void);
+long area_of_effect_cause_damage(void) { return 0; }
 
 /* (game_allegiance.c's, for co-op's kill counts: a world where no
 allegiance ever changed, so a team is its own friend and every other team's
