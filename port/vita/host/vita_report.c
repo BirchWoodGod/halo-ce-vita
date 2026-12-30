@@ -70,8 +70,9 @@ static const struct
 #define NUMBER_OF_REPORT_FILES ((int)(sizeof(report_files) / sizeof(*report_files)))
 
 static volatile int report_state;
-/* the folder's name, and what the Guide says once it is done */
-static char report_name[40], report_line[200];
+/* the folder's name, and what the Guide says once it is done (two
+sentences when the report has a crash dump: vita_report_saved_line) */
+static char report_name[40], report_line[280];
 
 /* the game this run plays: env.txt's or CHOOSE A GAME's HALO_PACK_MENUS
 names Halo 2 or Halo 3 */
@@ -89,9 +90,9 @@ static void report_thread(void *argument)
 	SceKernelFreeMemorySizeInfo memory;
 	struct mallinfo heap = mallinfo();
 	uint64_t maximum = 0, free_bytes = 0;
-	char folder[160], from[320], to[320], dump[128], line[240];
+	char folder[160], from[320], to[320], dump[128], line[320];
 	long long dump_bytes = 0, total = 0;
-	int index, files = 0, failed = 0;
+	int index, files = 0, failed = 0, dump_copied = 0;
 	FILE *summary;
 
 	(void)argument;
@@ -166,7 +167,8 @@ static void report_thread(void *argument)
 		{
 			files++;
 			total += written;
-			fprintf(summary, "  %s: %ld bytes (the newest crash dump)\n", dump, written);
+			dump_copied = 1;
+			fprintf(summary, "  %s: %ld bytes (the newest crash dump, as the system wrote it)\n", dump, written);
 		}
 		else
 		{
@@ -174,17 +176,25 @@ static void report_thread(void *argument)
 			fprintf(summary, "  crash dump: %s/%s could not be copied\n", DUMP_DIRECTORY, dump);
 		}
 	}
+	/* (said before the folder is shared: the dump is not cleaned as the
+	text files are) */
+	if (dump_copied)
+		fprintf(summary, "\nThis folder includes the newest crash dump, %s.\n"
+			"It is a raw memory image that is not scrubbed: unlike the text files, it can hold\n"
+			"names, network addresses and keys that were in the game's memory.\n"
+			"Leave that file out if you do not want to share them.\n", dump);
 	fprintf(summary, "\nnot in a report: saves, profiles, maps, the Delta identity, the updater's files.\n");
 	if (fclose(summary) != 0)
 		failed++;
-	snprintf(line, sizeof(line), "report: saved to %s (%d files, %lu KB%s)", folder, files,
-		(unsigned long)(total / 1024), failed ? "; some could not be written" : "");
+	snprintf(line, sizeof(line), "report: saved to %s (%d files, %lu KB%s%s)", folder, files,
+		(unsigned long)(total / 1024), dump_copied ? ", with the newest crash dump" : "",
+		failed ? "; some could not be written" : "");
 	vita_host_log(line);
 	if (!files)
 		snprintf(report_line, sizeof(report_line), "The card would not take the report. Is it full?");
 	else
 		/* (short: the Guide's toast shows one line of about 80 letters) */
-		snprintf(report_line, sizeof(report_line), "Folder %s in %s. Copy it to a PC.", report_name, data);
+		vita_report_saved_line(report_line, (int)sizeof(report_line), report_name, data, dump_copied);
 	__atomic_store_n(&report_state, files ? REPORT_SAVED : REPORT_FAILED, __ATOMIC_RELEASE);
 }
 

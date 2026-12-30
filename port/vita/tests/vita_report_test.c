@@ -142,6 +142,24 @@ int main(int argc, char **argv)
 	check("a dump too large is left", vita_report_copy_whole(from, to, 10) == VITA_REPORT_TOO_LARGE &&
 		!read_file(to)[0]);
 	check("a dump copied whole", vita_report_copy_whole(from, to, 15) == 15 && !strcmp(read_file(to), "the newest dump"));
+	/* what the Guide says of a saved report */
+	{
+		char said[280];
+		const char *second;
+
+		vita_report_saved_line(said, (int)sizeof(said), "report-20261230-120000", "ux0:data/warthog-vita", 0);
+		check("a report without a dump: where it is, one sentence", !strcmp(said,
+			"Folder report-20261230-120000 in ux0:data/warthog-vita. Copy it to a PC."));
+		vita_report_saved_line(said, (int)sizeof(said), "report-20261230-120000", "ux0:data/warthog-vita-dev", 1);
+		second = strchr(said, '\n');
+		check("a report with a dump: where it is, then that the dump is in it", second && !strncmp(said,
+			"Folder report-20261230-120000 in ux0:data/warthog-vita-dev. Copy it to a PC.", (size_t)(second - said)) &&
+			!strcmp(second + 1, "It includes the newest crash dump, a raw memory image that is not scrubbed."));
+		check("each sentence fits a toast's line", second && second - said <= VITA_REPORT_SAID_MOST &&
+			strlen(second + 1) <= VITA_REPORT_SAID_MOST && !strchr(second + 1, '\n'));
+		vita_report_saved_line(said, 20, "report-20261230-120000", "ux0:data/warthog-vita-dev", 1);
+		check("a short buffer is not overrun", strlen(said) == 19);
+	}
 	printf("%s\n", failures ? "FAILED" : "all passed");
 	return failures != 0;
 }

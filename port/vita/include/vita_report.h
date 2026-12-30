@@ -22,6 +22,11 @@ What a report holds:
 	psp2core-...   the newest crash dump of ux0:data, whole, if it is not
 	               larger than VITA_REPORT_DUMP_MOST and the card has room
 
+The dump is the program's memory as the system wrote it, and nothing is
+taken out of it as it is out of the text files. A report that has one says
+so where it says it is saved (vita_report_saved_line), and in report.txt,
+so that the player knows before sharing the folder.
+
 Never in it: the saves, the profiles, the maps, the Delta identity, the
 updater's files. The text files are copied line by line with what could
 let someone else in taken out (vita_report_clean_line): the value after a
@@ -73,10 +78,22 @@ long vita_report_copy_whole(const char *from, const char *to, long most);
 its name): its name written, and its size; 0 with none */
 int vita_report_newest_dump(const char *folder, char *name, int name_size, long long *bytes);
 
+/* what the Guide says of a saved report (out, size bytes): the folder
+`name` in the data folder `data`, and, with a crash dump in it, a line
+break and a second sentence saying so. Each sentence fits a toast's one
+line (VITA_REPORT_SAID_MOST letters) with the folders' names as they are */
+enum
+{
+	VITA_REPORT_SAID_MOST = 80,
+};
+#define VITA_REPORT_DUMP_SAID "It includes the newest crash dump, a raw memory image that is not scrubbed."
+void vita_report_saved_line(char *out, int size, const char *name, const char *data, int dump);
+
 /* the Vita's side (host/vita_report.c), the game's hooks for a console
 port's report (HALO_CONSOLE_PORT_REPORT): begun on a thread of its own (0:
-it couldn't be); 0 none, 1 being written, 2 written (line: where it is), 3
-failed (line: why); and its answer done with */
+it couldn't be); 0 none, 1 being written, 2 written (line: where it is,
+and after a line break that a crash dump is in it), 3 failed (line: why);
+and its answer done with */
 int console_port_report_start(void);
 int console_port_report_state(char *line, int size);
 void console_port_report_forget(void);

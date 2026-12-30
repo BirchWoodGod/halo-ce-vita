@@ -282,3 +282,11 @@ int vita_report_newest_dump(const char *folder_path, char *name, int name_size, 
 		closedir(folder);
 	return name_size > 0 && name[0] != 0;
 }
+
+void vita_report_saved_line(char *out, int size, const char *name, const char *data, int dump)
+{
+	if (size <= 0)
+		return;
+	snprintf(out, (size_t)size, "Folder %s in %s. Copy it to a PC.%s%s", name, data, dump ? "\n" : "",
+		dump ? VITA_REPORT_DUMP_SAID : "");
+}

@@ -26,8 +26,8 @@ replaces one, as on every platform.
   game's own convolution draws it. The pages place rows whose widgets the
   PC version's screen files define, so Video Setup's file
   (ce/...video_settings.xml) is written too, and Audio Setup's
-  (ce/...audio_settings.xml) without HIT SOUNDS and MODS, which the Vita
-  has neither of (ROWS_LEFT_OUT), and Network Setup's
+  (ce/...audio_settings.xml) without MODS, which the Vita has not
+  (ROWS_LEFT_OUT), and Network Setup's
   (ce/...network_setup.xml) with its CHAT and PRIVACY pages, whose text chat
   and game reports the Vita has though the game marks them for the desktops
   (ROWS_KEPT).
@@ -255,13 +255,15 @@ VITA_STICK_ROWS = [
 VITA_PAGES = ["SETTINGS", "TOUCH"]
 VITA_OWN_PAGES = ["BUTTONS", "STICKS"]
 # rows of every platform's or every console's the Vita leaves out: no shadow
-# map to size, no per-pixel lighting, no rumble (the module's text); no hit
-# sounds (no map the Vita reads has a hit tone, and the game's own sound file
-# is a desktop's: hit_sound.c), no mods folder (mods.c, HALO_MODS), and the
-# rows the Guide leaves out on the Vita for the same reason (settings_rows.c's
-# vita_row_inert: players' names over their heads, developer flames, v-sync)
+# map to size, no per-pixel lighting, no rumble (the module's text); no mods
+# folder (mods.c is built with HALO_MODS, the desktops' alone), and the rows
+# the Guide leaves out on the Vita because nothing in its program reads them
+# (settings_rows.c's vita_row_inert, which names each one's readers: players'
+# names over their heads, developer flames, v-sync, VRR, the MCC HUD's safe
+# zones). HIT SOUNDS stays: the game reads it on the Vita too, for a map that
+# has a hit tone of its own (objects/damage.c)
 ROWS_LEFT_OUT = {"display.shadow_resolution", "display.per_pixel_lighting", "profile.vibration",
-                 "audio.hit_sounds", "game.mods", "display.player_names", "display.player_name_scale",
+                 "game.mods", "display.player_names", "display.player_name_scale",
                  "display.developer_flames", "display.vsync", "display.vrr", "display.mcc_hud_safe_zone"}
 
 
