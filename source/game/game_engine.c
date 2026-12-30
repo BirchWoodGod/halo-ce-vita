@@ -10256,6 +10256,7 @@ static void internal_rasterize_target_name(
 			}
 			if (last_game_time)
 				*last_game_time = game_time_get();
+	HALO2({ void h2_hud_aimed_name_tick(long viewer_player_index, long target_player_index); /* port: Halo 2's fade of the aimed player's name, a tick (h2_hud.c) */ h2_hud_aimed_name_tick(player_index, target_player_index); })
 	if (player->player_display_index != target_player_index)
 	{
 		if (player->player_display_count > 0)
@@ -10270,6 +10271,7 @@ static void internal_rasterize_target_name(
 		}
 	}
 
+	HALO2({ boolean h2_hud_aimed_name_draw(long viewer_player_index); /* port: a Halo 2 level's aimed name, faded as Halo 2 fades it (h2_hud.c) */ if (h2_hud_aimed_name_draw(player_index)) return; })
 	/* port: the name stays on screen for a few ticks after the player
 	under the crosshair is gone, and in that time they can leave the game:
 	their index then names no player, and reading their name crashed (crash

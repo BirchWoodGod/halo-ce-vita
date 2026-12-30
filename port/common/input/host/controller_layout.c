@@ -45,6 +45,47 @@ static const char *const preset_titles[CONTROLLER_PRESET_COUNT] =
 	"CUSTOM",
 };
 
+/* Stubbs the Zombie's six (Stubbs mode: controller_layout_set_stubbs), in
+the same places of the profile's button_preset. The retail game sets a
+player's buttons from the profile in its own order of controls (jump,
+melee, action, flatulence, grenade, hand, head, fire, then Halo's start,
+back, crouch and zoom): its default is the CONTROLLER SETUP diagram's A
+jump, X melee, Y use and eat, B flatulence (or a possessed body's holster),
+LT grenade, black hand, white head, RT fire. Here each is in Halo's order
+of actions, with Stubbs's flatulence on Halo's switch weapon, his hand on
+its switch grenade and his head on its flashlight (stubbs_engine.c and
+stubbs_functions.c read them there) */
+#define STUBBS_PRESET_COUNT CONTROLLER_PRESET_CUSTOM
+
+static const unsigned char stubbs_layouts[STUBBS_PRESET_COUNT][CONTROLLER_ACTION_COUNT] =
+{
+	/* jump, hand, action, flatulence, melee, head, grenade, fire, start, back, crouch, zoom */
+	{ A, BLACK, Y, B, X, WHITE, LT, RT, START, BACK, LS, RS },
+	{ A, BLACK, X, Y, B, WHITE, LT, RT, START, BACK, LS, RS },
+	{ Y, BLACK, A, B, X, WHITE, LT, RT, START, BACK, LS, RS },
+	{ WHITE, B, X, Y, A, BLACK, LT, RT, START, BACK, LS, RS },
+	{ A, BLACK, Y, X, B, WHITE, LT, RT, START, BACK, LS, RS },
+	{ WHITE, B, LT, A, BLACK, Y, X, RT, START, BACK, LS, RS },
+};
+
+static const char *const stubbs_preset_titles[STUBBS_PRESET_COUNT] =
+{
+	"DEFAULT", "NUTTY MONKEY", "IL DICIO", "PIZZA TRICK", "PINKY", "GEEZER",
+};
+
+static int stubbs_layouts_on;
+
+void controller_layout_set_stubbs(int on)
+{
+	stubbs_layouts_on = on != 0;
+}
+
+/* the default layout of the game in force */
+static const unsigned char *default_layout(void)
+{
+	return stubbs_layouts_on ? stubbs_layouts[0] : preset_layouts[CONTROLLER_PRESET_DEFAULT];
+}
+
 static const char *const action_keys[CONTROLLER_ACTION_COUNT] =
 {
 	"jump", "switch_grenade", "action", "switch_weapon", "melee", "flashlight", "throw_grenade", "fire", "pause",
@@ -83,7 +124,7 @@ void controller_layout_preset(int preset, const char *custom_text, unsigned char
 	}
 	if (preset < 0 || preset >= CONTROLLER_PRESET_CUSTOM)
 		preset = CONTROLLER_PRESET_DEFAULT;
-	memcpy(layout, preset_layouts[preset], CONTROLLER_ACTION_COUNT);
+	memcpy(layout, stubbs_layouts_on ? stubbs_layouts[preset] : preset_layouts[preset], CONTROLLER_ACTION_COUNT);
 }
 
 int controller_layout_movable_action(int action)
@@ -167,7 +208,7 @@ int controller_layout_parse(const char *text, unsigned char layout[CONTROLLER_AC
 {
 	int taken = 0;
 
-	memcpy(layout, preset_layouts[CONTROLLER_PRESET_DEFAULT], CONTROLLER_ACTION_COUNT);
+	memcpy(layout, default_layout(), CONTROLLER_ACTION_COUNT);
 	while (text && *text)
 	{
 		size_t length = strcspn(text, ",;");
@@ -225,6 +266,8 @@ const char *controller_layout_action_title(int action)
 
 const char *controller_layout_preset_title(int preset)
 {
+	if (stubbs_layouts_on && preset >= 0 && preset < STUBBS_PRESET_COUNT)
+		return stubbs_preset_titles[preset];
 	return preset >= 0 && preset < CONTROLLER_PRESET_COUNT ? preset_titles[preset] : preset_titles[0];
 }
 

@@ -880,11 +880,6 @@ int workshop_browser_title(int title, char *value, int value_size)
 		value[0] = 0;
 	if (!known || !known->shown || !known->depot_count)
 		return WORKSHOP_TITLE_OFF;
-#ifdef HALO_PORT_ANDROID_STEAM
-	/* (the phone: Workshop items only, for now; a game's own files come
-	in through the app's import) */
-	return WORKSHOP_TITLE_OFF;
-#endif
 #ifdef HALO_HALO2
 	/* (a row only for a game the build plays: none for Halo: Reach, and
 	Halo 3: ODST's only while its hidden pick is the mode) */
@@ -933,6 +928,57 @@ int workshop_browser_title(int title, char *value, int value_size)
 			snprintf(value, (size_t)value_size, "STOPPED");
 		return WORKSHOP_TITLE_STOPPED;
 	}
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the phone: Steam asked first whether the account owns the game and
+	how much is to come; GET only then, its size the value) */
+	{
+		unsigned long long bytes = 0;
+		char why[32] = "";
+
+		steam_link_title_check(title);
+		switch (steam_link_title_checked(title, &bytes, why, sizeof(why)))
+		{
+		case STEAM_LINK_CHECK_OWNED:
+		{
+			posix_ulong free_low, free_high, total_low, total_high;
+			const char *data = platform_data_root();
+			unsigned long long room;
+
+			/* (the phone keeps 256 MB free: a download that wouldn't leave it says so first) */
+			if (data && posix_disk_space(data, &free_low, &free_high, &total_low, &total_high))
+			{
+				room = ((unsigned long long)free_high << 32) | (unsigned long long)free_low;
+				if (room < bytes + (256ull << 20))
+				{
+					if (value && value_size > 0)
+						snprintf(value, (size_t)value_size, "NEEDS %.1f GB FREE",
+							(double)(bytes + (256ull << 20)) / (1024.0 * 1024.0 * 1024.0));
+					return WORKSHOP_TITLE_CHECK_FAILED;
+				}
+			}
+			if (value && value_size > 0)
+				snprintf(value, (size_t)value_size, "UP TO %.1f GB", (double)bytes / (1024.0 * 1024.0 * 1024.0));
+			return WORKSHOP_TITLE_GET;
+		}
+		case STEAM_LINK_CHECK_NOT_OWNED:
+			return WORKSHOP_TITLE_NOT_OWNED;
+		case STEAM_LINK_CHECK_FAILED:
+			if (value && value_size > 0)
+			{
+				int index;
+
+				for (index = 0; why[index] && index < value_size - 1; index++)
+					value[index] = (char)(why[index] >= 'a' && why[index] <= 'z' ? why[index] - 32 : why[index]);
+				value[index] = 0;
+			}
+			return WORKSHOP_TITLE_CHECK_FAILED;
+		default:
+			if (value && value_size > 0)
+				snprintf(value, (size_t)value_size, "CHECKING");
+			return WORKSHOP_TITLE_CHECKING;
+		}
+	}
+#endif
 	return WORKSHOP_TITLE_GET;
 }
 
@@ -965,6 +1011,7 @@ const char *workshop_browser_title_button(int title)
 	case WORKSHOP_TITLE_STOPPED: return "RESUME";
 	case WORKSHOP_TITLE_NOT_OWNED: return "STORE";
 	case WORKSHOP_TITLE_STEAM: return "OPEN STEAM";
+	case WORKSHOP_TITLE_CHECK_FAILED: return "RETRY";
 	default: return NULL;
 	}
 }
@@ -985,6 +1032,9 @@ int workshop_browser_title_press(int title)
 		return steam_bridge_install_title(title);
 	case WORKSHOP_TITLE_GETTING:
 		steam_link_title_stop(title);
+		return 1;
+	case WORKSHOP_TITLE_CHECK_FAILED:
+		steam_link_title_check(title);
 		return 1;
 	case WORKSHOP_TITLE_NOT_OWNED:
 		platform_open_url(MCC_STORE);

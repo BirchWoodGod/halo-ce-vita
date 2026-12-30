@@ -40,6 +40,10 @@ What the words in the tables mean:
   32-bit Linux dedicated server still ships.
 - On the Steam Deck, play the Linux AppImage. The Deck has a build of its
   own too, still a test build ([Steam Deck](steamdeck.md)).
+- On Android, Halo 2 and Halo 3 are an early look: Halo 2's lighting is
+  the classic one and its shadows are off. Gaming handhelds run the same
+  app ([Android handhelds](android-handhelds.md)); none has been tested
+  by the project yet.
 - The renderer can be changed on the setup screen's **RENDERER** row
   ([Settings](settings.md#renderers)).
 - The consoles are homebrew test builds, each in its own repository:

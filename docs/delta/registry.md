@@ -356,6 +356,48 @@ sent; none means any Delta session.
 | 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
 | 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
 
+## Halo 2 and Halo 3 build stamp
+
+A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/halo2/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
+
+| Stamp | Change |
+|---|---|
+| 1 | The first stamp |
+| 2 | 0.9.3a: Halo 2's level objects as a 0.9.3a host makes them |
+| 3 | The tags a message names go as their keys (`h2_tag_map.c`) |
+| 4 | 0.9.3a: a Halo 3 host with no frame pass makes the same effects' sheets as its joiner (`h3_effects.inc`) |
+| 5 | Halo 3's equipment message carries the host's grenade detonations and their things' ends (`h3_grenades.c`) |
+| 6 | Kept for a cross-set change that needs one; not taken yet |
+
+### Halo 3 equipment message (kind 62) entry kinds
+
+Byte 0 of each entry (`h3_equipment.c`):
+
+| Kind | Entry |
+|---|---|
+| 1 | A player's carried equipment |
+| 2 | A pickup on the ground |
+| 3 | A deployed piece of equipment |
+| 4 | A device group a multiplayer level's switches set |
+| 5 | A spike's or firebomb's detonation; with flags bit 1, one of its things' ends (`h3_grenades.c`) |
+| 6 | A campaign level's text state: titles, the objective line (`h3_campaign_text.c`) |
+| 7 | A campaign level's navigation point (`h3_campaign_text.c`) |
+| 8 | A sound call the level's scripts play (`h3_campaign.c`) |
+| 9 | A campaign level's machines' positions (`h3_campaign_devices.inc`) |
+| 10 | A campaign level's named objects' states (`h3_campaign_devices.inc`) |
+| 11 | A looping sound the level's scripts keep playing (`h3_campaign.c`) |
+| 12 | An item out of the map (`h3_campaign.c`) |
+
+### Nameplate message (kind 58, on the connection streams) directions
+
+The `direction` byte (`h2_nameplate.c`):
+
+| Direction | Message |
+|---|---|
+| 0 | A joiner's nameplate grant (CPLT), to the host |
+| 1 | The host's table of the lobby's nameplates |
+| 2 | Kept for a joiner's account grant (CGRT) to the host; not sent yet |
+
 ## Map families
 
 MAP's family byte ([peer.md](peer.md), Map identity). A new family goes
