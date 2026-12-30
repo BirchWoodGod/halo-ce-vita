@@ -4823,6 +4823,12 @@ units of the host's, and the muzzle is off the camera */
 #define H3_HITREG_REACH_SLACK 3.0f
 /* the host's line goes this far past the point, which is on a surface */
 #define H3_HITREG_PAST 0.25f
+/* the oldest report a re-fired hit is taken from: 1 s, the target history's
+length (32 ticks), in place of the 3 s every report has. The point is moved
+by the target's movement since the report, and a client this far behind
+would move it by movement the host saw long ago; honest play at 150 ms
+arrives within 14 ticks */
+#define H3_HITREG_MAXIMUM_AGE_TICKS TARGET_HISTORY_TICKS
 
 /* (the last re-fired hit: one shot that the client had pass through two
 objects is two reports, and the host's line meets the first twice) */
@@ -4879,6 +4885,12 @@ static int h3_hitreg_report(
 	/* (further than its first update: the host's own shot flies there) */
 	if (length > reach + H3_HITREG_REACH_SLACK)
 		return -1;
+	/* (a re-fire from a report older than 1 s: refused, the lag cap) */
+	if (game_time_get() - report->host_time > H3_HITREG_MAXIMUM_AGE_TICKS)
+	{
+		*reason = "late";
+		return -1;
+	}
 	point_from_line3d(&predicted, &direction, H3_HITREG_PAST, &end);
 	if (global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
 	{
