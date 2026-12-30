@@ -89,7 +89,10 @@ To install the data with the app:
 If you have the `maps` folder itself (from a console or a computer), push
 "Choose map files" instead and pick its `.map` files, or a `.zip` of them.
 The app copies them into `assets_halo/maps`; the game starts once `ui.map`
-is there.
+is there. It also starts with only Halo 2's or Halo 3's files and a
+`bloodgulch.map` for their kit (MCC's will do): **Play** then lists Halo as
+needing its Xbox maps (`LauncherActivity.canStart`, `android64_main.c`'s
+`mode_has_files`).
 
 To install the data from a computer:
 

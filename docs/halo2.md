@@ -129,8 +129,14 @@ mission to its scripts' `game_won`.
 
 The Android app has both modes, early.
 
-1. Put Halo's own maps in first: the app needs them to start, and Halo 2
-   and Halo 3 use Halo's `bloodgulch.map`.
+1. Halo 2 and Halo 3 need a `bloodgulch.map` from Halo: from your Xbox
+   maps, Custom Edition's, or MCC's Halo CE files. With one of those and
+   your Halo 2 or Halo 3 files in, the app starts without the Xbox maps.
+   Halo itself still needs the Xbox maps (with their `ui.map`); without
+   them **Play** lists it as **Halo - Xbox maps needed**. **Download from
+   Steam (MCC)** is offered once the game can start, so on a phone with
+   nothing yet, import Halo 2's or Halo 3's files and a `bloodgulch.map`
+   first.
 2. Import the maps: **Import maps, SPV3, Lua** (the app icon's shortcut,
    or the touch controls' **Options**), then **A folder**, and pick a copy
    of MCC's `halo2` or `halo3` folder. The app takes the maps and the files
@@ -154,7 +160,7 @@ The Android app has both modes, early.
    in the same folders as an import, with only what the game reads
    (`sounds_remastered.dat` and MCC's other unused files are left out).
    **HALO CE FROM YOUR MCC** brings MCC's `bloodgulch.map`, which Halo 2
-   and Halo 3 can use in place of the Xbox one.
+   and Halo 3 can use in place of the Xbox one, but it can't start Halo.
 3. Start the app again. **Play** lists **Halo 2 (MCC, Beta)**, **Halo 3
    (MCC, Beta)** and the others whose files are there.
 

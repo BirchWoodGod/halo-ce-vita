@@ -155,8 +155,27 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    /**
+     * Whether the game can start: with Halo's Xbox maps, or with only Halo 2's
+     * or Halo 3's files and a bloodgulch.map for their kit (MCC's from Steam
+     * will do), as on a computer: those modes never load Halo's ui.map
+     * (sdl_platform.c's data_check_maps)
+     */
     private boolean haveData() {
-        // (assets_halo/maps, or maps as before 0.9.3: the game moves it)
+        return canStart(dataRoot);
+    }
+
+    static boolean canStart(File dataRoot) {
+        return haveXboxMaps(dataRoot) || (dataRoot != null && !Halo2Files.modes(dataRoot).isEmpty()
+            && Halo2Files.kitMapPresent(dataRoot));
+    }
+
+    private boolean haveXboxMaps() {
+        return haveXboxMaps(dataRoot);
+    }
+
+    /** whether Halo's own Xbox maps are in: assets_halo/maps, or maps as before 0.9.3 (the game moves it) */
+    static boolean haveXboxMaps(File dataRoot) {
         return dataRoot != null && (new File(dataRoot, "assets_halo/maps/ui.map").isFile()
             || new File(dataRoot, "maps/ui.map").isFile());
     }
@@ -170,10 +189,14 @@ public class LauncherActivity extends Activity {
         // (with a mode installed beside Halo, the ways to play, as the setup
         // screen asks on a computer: the game takes the one picked for this run)
         List<String[]> modes = modes();
-        if (modes.size() > 1) {
+        // (only Halo 2's or Halo 3's files: Halo itself still listed, saying it needs its Xbox maps)
+        boolean xboxMaps = haveXboxMaps();
+        if (modes.size() > 1 || !xboxMaps) {
             String[] names = new String[modes.size()];
             for (int index = 0; index < names.length; index++)
                 names[index] = modes.get(index)[1];
+            if (!xboxMaps)
+                names[0] += " - Xbox maps needed";
             // (Halo 2 and Halo 3 need Halo's bloodgulch.map, as the setup
             // screen's PLAY says on a computer: their picks say so here too)
             boolean kitMap = Halo2Files.kitMapPresent(dataRoot);
@@ -184,7 +207,9 @@ public class LauncherActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Play")
                 .setItems(names, (dialog, which) -> {
                     String mode = modes.get(which)[0];
-                    if (!kitMap && Halo2Files.isMode(mode))
+                    if (!xboxMaps && !Halo2Files.isMode(mode))
+                        xboxMapsNeeded();
+                    else if (!kitMap && Halo2Files.isMode(mode))
                         kitMapNeeded();
                     else
                         startGame(mode);
@@ -194,6 +219,23 @@ public class LauncherActivity extends Activity {
             return;
         }
         startGame(null);
+    }
+
+    /** Halo picked with only Halo 2's or Halo 3's files: what it needs, then the list again */
+    private void xboxMapsNeeded() {
+        new AlertDialog.Builder(this).setTitle("Xbox maps needed")
+            .setMessage("Halo needs the maps from your Halo Xbox disc (or Halo PC), with their ui.map. "
+                + "MCC's Halo CE files can't start it. Import them, then pick it again. "
+                + "Halo 2 and Halo 3 play without them.")
+            .setPositiveButton("OK", (dialog, which) -> {
+                gameStarted = false;
+                startGame();
+            })
+            .setOnCancelListener(dialog -> {
+                gameStarted = false;
+                startGame();
+            })
+            .show();
     }
 
     /** Halo 2 or Halo 3 picked without Halo's bloodgulch.map: what to import, then the list again */
@@ -460,7 +502,8 @@ public class LauncherActivity extends Activity {
                 if (haveData()) {
                     startGameAfterDriver();
                 } else if (status != null && resultCode == RESULT_OK) {
-                    status.setText("The game still needs ui.map and the other maps of an Xbox maps folder.");
+                    status.setText("The game still needs Halo's Xbox maps (with ui.map), or Halo 2's or Halo 3's "
+                        + "files with a bloodgulch.map.");
                 }
             });
             return;
@@ -510,7 +553,8 @@ public class LauncherActivity extends Activity {
                     } else if (game != XisoExtractor.GAME_HALO) {
                         // (Halo 2's and Halo 3's modes play on Halo's own data)
                         fail((game == XisoExtractor.GAME_HALO3 ? "Halo 3" : "Halo 2")
-                            + "'s maps are in. The game also needs Halo's maps: choose its disc image or its map files.");
+                            + "'s maps are in. It also needs Halo's bloodgulch.map: choose Halo's disc image or "
+                            + "its map files.");
                     } else {
                         fail("The extraction finished but assets_halo/maps/ui.map is missing.");
                     }

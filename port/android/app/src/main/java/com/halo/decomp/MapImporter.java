@@ -106,8 +106,12 @@ final class MapImporter {
      * UI thread) when the player picks neither
      */
     static void choose(Activity activity, Runnable cancelled) {
+        // (Download from Steam runs in the game: offered once the game can start, LauncherActivity.canStart)
+        boolean steam = activity instanceof HaloActivity || LauncherActivity.canStart(activity.getExternalFilesDir(null));
+        String[] items = steam ? new String[] { "Files", "A folder", "Download from Steam (MCC)" }
+            : new String[] { "Files", "A folder" };
         new AlertDialog.Builder(activity).setTitle("Import")
-            .setItems(new String[] { "Files", "A folder", "Download from Steam (MCC)" }, (dialog, which) -> {
+            .setItems(items, (dialog, which) -> {
                 if (which == 2) {
                     downloadFromSteam(activity);
                     if (!(activity instanceof HaloActivity) && cancelled != null)
@@ -136,6 +140,10 @@ final class MapImporter {
         }
         Intent intent = new Intent(activity, HaloActivity.class);
         intent.putExtra(HaloActivity.EXTRA_STEAM_DOWNLOADS, true);
+        // (no Xbox maps: the game starts in Halo 2's or Halo 3's first set, which plays without them)
+        java.io.File data = activity.getExternalFilesDir(null);
+        if (data != null && !LauncherActivity.haveXboxMaps(data) && !Halo2Files.modes(data).isEmpty())
+            intent.putExtra(HaloActivity.EXTRA_MODE, Halo2Files.modes(data).get(0)[0]);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         activity.startActivity(intent);
     }
