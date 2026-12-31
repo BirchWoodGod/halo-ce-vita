@@ -16,8 +16,9 @@ player (0 to 3), or a machine's player (the host's check of a joiner) */
 unsigned h3_armor_proofs_local(short local_player_index);
 unsigned h3_armor_proofs_player(long machine_index, short controller);
 
-/* whether a player who proves proofs may wear a model's piece */
-boolean h3_armor_open(int model, char const *permutation, unsigned proofs);
+/* whether a player who proves proofs may wear a model's piece on a part (h3_appearance.h's order: helmet, left
+shoulder, right shoulder, chest) */
+boolean h3_armor_open(int model, short part, char const *permutation, unsigned proofs);
 
 /* an appearance's pieces the proofs don't open put back to "base": TRUE if
 one was (said with HALO_H3_ARMOR_LOG, who for the log) */

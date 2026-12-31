@@ -1478,7 +1478,7 @@ static void armor_value(struct h3_appearance const *a, short part, char *out, si
 		start = c == ' ';
 	}
 	out[n] = 0;
-	if (!h3_armor_open(a->model, name, h3_armor_proofs_local(0)) && n + 10 < size)
+	if (!h3_armor_open(a->model, part, name, h3_armor_proofs_local(0)) && n + 10 < size)
 		snprintf(out + n, size - n, " (Locked)");
 }
 
@@ -1501,7 +1501,7 @@ static void armor_change(struct h3_appearance *a, short part, short delta)
 		k = (short)((now + delta * step + count * step) % count);
 		snprintf(tried.armor[part], sizeof(tried.armor[part]), "%s", basic_armor.names[m][part][k]);
 		/* (one the player may wear, and the profile can keep) */
-		if (h3_armor_open(a->model, basic_armor.names[m][part][k], proofs) && h3_appearance_valid(&tried))
+		if (h3_armor_open(a->model, part, basic_armor.names[m][part][k], proofs) && h3_appearance_valid(&tried))
 		{
 			*a = tried;
 			return;

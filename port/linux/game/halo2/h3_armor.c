@@ -6,7 +6,8 @@ player profile (c_player_profile_interface::get_hidden_unlockable_unlocked)
 and wore a piece not unlocked as base (get_model_customization_selection).
 Here what each piece needs is armor_unlock_rules.h's and what a player
 proves is Delta's: a local player's from its sign-in record (h3_account.c:
-an account mark, and its Halo 3 grant's unlock bits), a joiner's on the host
+an account mark, and its Halo 3 grant's unlock bits, Hayabusa's by part), a
+joiner's on the host
 an account mark on its checked card (delta_peer_game_player_staff). Nothing
 is copied from the original.
 
@@ -37,6 +38,9 @@ enum
 	H3_ARMOR_PLAYERS = 4,
 };
 
+/* (the parts as h3_appearance.h orders them are the account rules' parts) */
+typedef char h3_armor_parts_match[H3_APPEARANCE_PARTS == NUMBER_OF_H3_ACCOUNT_PARTS ? 1 : -1];
+
 static struct
 {
 	struct
@@ -51,10 +55,10 @@ static boolean h3_armor_log(void)
 	return getenv("HALO_H3_ARMOR_LOG") != NULL;
 }
 
-boolean h3_armor_open(int model, char const *permutation, unsigned proofs)
+boolean h3_armor_open(int model, short part, char const *permutation, unsigned proofs)
 {
 	(void)model;
-	return h3_account_piece_open(permutation, proofs) != 0;
+	return h3_account_piece_open_on(permutation, part, proofs) != 0;
 }
 
 unsigned h3_armor_proofs_local(short local_player_index)
@@ -89,7 +93,7 @@ boolean h3_armor_gate(struct h3_appearance *appearance, unsigned proofs, char co
 
 	for (k = 0; k < H3_APPEARANCE_PARTS; k++)
 	{
-		if (h3_armor_open(appearance->model, appearance->armor[k], proofs))
+		if (h3_armor_open(appearance->model, (short)k, appearance->armor[k], proofs))
 			continue;
 		if (h3_armor_log())
 		{

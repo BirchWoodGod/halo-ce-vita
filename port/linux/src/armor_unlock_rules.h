@@ -28,9 +28,11 @@ them. Milenko's calls (12-26):
   and the Elite's Ascetic (mp_scythe) and Commando (mp_predator): locked
   until achievements are tracked (ARMOR_UNLOCK_ACHIEVEMENT), with no local
   progress;
-- Hayabusa (mp_hayabusa, the 360's mp_ryu): the original's skull tiers, but
-  Milenko's call (12-26) locks it with the achievement pieces until they are
-  tracked (ARMOR_UNLOCK_ACHIEVEMENT);
+- Hayabusa (mp_hayabusa, the 360's mp_ryu): the original's skull tiers
+  (ARMOR_UNLOCK_SKULLS), locked until a grant record carries the part's own
+  bit (h3_account_rules.h): one for each of the helmet, the shoulders and
+  the chest, since its parts share one name. Skulls aren't tracked yet; the
+  site grants it as a prize (12-30);
 - the campaign pieces - CQB (mp_cqb, the 360's mp_cobra), EVA (mp_eva,
   mp_intruder), EOD (mp_eod, mp_regulator), the Elite's Combat (mp_raptor)
   and Flight (mp_blades) - and base: open.
@@ -50,6 +52,7 @@ enum
 	ARMOR_UNLOCK_STAFF,
 	ARMOR_UNLOCK_GRANT,
 	ARMOR_UNLOCK_ACHIEVEMENT,
+	ARMOR_UNLOCK_SKULLS,
 	NUMBER_OF_ARMOR_UNLOCKS
 };
 
@@ -86,8 +89,8 @@ static inline int armor_unlock_of(const char *permutation)
 		{ "scout", ARMOR_UNLOCK_ACHIEVEMENT },
 		{ "scythe", ARMOR_UNLOCK_ACHIEVEMENT },
 		{ "predator", ARMOR_UNLOCK_ACHIEVEMENT },
-		{ "hayabusa", ARMOR_UNLOCK_ACHIEVEMENT },
-		{ "ryu", ARMOR_UNLOCK_ACHIEVEMENT },
+		{ "hayabusa", ARMOR_UNLOCK_SKULLS },
+		{ "ryu", ARMOR_UNLOCK_SKULLS },
 	};
 	unsigned long i;
 
@@ -103,7 +106,9 @@ static inline int armor_unlock_of(const char *permutation)
 	return ARMOR_UNLOCK_OPEN;
 }
 
-/* whether a player who proves proofs may wear a piece of that unlock */
+/* whether a player who proves proofs may wear a piece of that unlock (the
+achievement and skull pieces open by their own grant bits alone:
+h3_account_rules.h) */
 static inline int armor_unlock_open(int unlock, unsigned proofs)
 {
 	switch (unlock)

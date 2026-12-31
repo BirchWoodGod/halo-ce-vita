@@ -11,8 +11,10 @@ player who has it; one naming none takes anyone) and the Bungie.net user
 flags. Here the same record is filled from Delta: the account's grant
 (CGRT) for Halo 3 - its unlock bits, which are the armor proofs of
 armor_unlock_rules.h for the staff chest (0x1, or an account mark) and
-Recon (0x2), and one bit for each piece held for achievements, opened by
-its own bit alone -, the account's roles (its title 0 grant), and the
+Recon (0x2), one bit for each piece held for achievements (0xFF00) and one
+for each part of Hayabusa, held for skulls (0xF0000: helmet, left shoulder,
+right shoulder, chest), each opened by its own bit alone -, the account's
+roles (its title 0 grant), and the
 matchmaking ban Delta's bans service answers.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -34,6 +36,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 /* the grant's unlock bits: the staff chest and Recon (the proofs' own), and the pieces held for achievements */
 #define H3_ACCOUNT_UNLOCK_PROOFS (ARMOR_UNLOCK_PROOF_STAFF | ARMOR_UNLOCK_PROOF_GRANT)
 #define H3_ACCOUNT_UNLOCK_PIECES 0xFF00UL
+#define H3_ACCOUNT_UNLOCK_SKULL_PIECES 0xF0000UL
+
+/* the parts, as h3_appearance.h orders them */
+enum
+{
+	H3_ACCOUNT_PART_HELMET,
+	H3_ACCOUNT_PART_LEFT_SHOULDER,
+	H3_ACCOUNT_PART_RIGHT_SHOULDER,
+	H3_ACCOUNT_PART_CHEST,
+	NUMBER_OF_H3_ACCOUNT_PARTS
+};
 
 struct h3_account
 {
@@ -74,24 +87,47 @@ static inline unsigned long h3_account_piece_bit(char const *permutation)
 	return 0;
 }
 
+/* the bit of the grant that opens a piece held for skulls on a part (0 to 3), by its permutation's name (Hayabusa:
+"hayabusa", the Xbox 360's "ryu", with or without "mp_"); 0 for any other piece or part */
+static inline unsigned long h3_account_skull_bit(char const *permutation, int part)
+{
+	if (!permutation || part < 0 || part >= NUMBER_OF_H3_ACCOUNT_PARTS)
+		return 0;
+	if (!strncmp(permutation, "mp_", 3))
+		permutation += 3;
+	if (strcmp(permutation, "hayabusa") && strcmp(permutation, "ryu"))
+		return 0;
+	return 0x10000UL << part;
+}
+
 /* the armor proofs a record gives (ARMOR_UNLOCK_PROOF_* and the grant's piece bits) */
 static inline unsigned h3_account_proofs(struct h3_account const *account)
 {
 	unsigned proofs = account->staff ? ARMOR_UNLOCK_PROOF_STAFF : 0;
 
 	if (account->granted)
-		proofs |= (unsigned)(account->unlocks & (H3_ACCOUNT_UNLOCK_PROOFS | H3_ACCOUNT_UNLOCK_PIECES));
+		proofs |= (unsigned)(account->unlocks & (H3_ACCOUNT_UNLOCK_PROOFS | H3_ACCOUNT_UNLOCK_PIECES |
+			H3_ACCOUNT_UNLOCK_SKULL_PIECES));
 	return proofs;
 }
 
-/* whether proofs open a piece: what it needs (armor_unlock_rules.h), or, held for achievements, its own bit */
-static inline int h3_account_piece_open(char const *permutation, unsigned proofs)
+/* whether proofs open a piece worn on a part (0 to 3; -1 for none: a piece held for skulls stays locked): what it
+needs (armor_unlock_rules.h), or, held for achievements or skulls, its own bit */
+static inline int h3_account_piece_open_on(char const *permutation, int part, unsigned proofs)
 {
 	int unlock = armor_unlock_of(permutation);
 
 	if (armor_unlock_open(unlock, proofs))
 		return 1;
+	if (unlock == ARMOR_UNLOCK_SKULLS)
+		return (proofs & h3_account_skull_bit(permutation, part)) != 0;
 	return unlock == ARMOR_UNLOCK_ACHIEVEMENT && (proofs & h3_account_piece_bit(permutation)) != 0;
+}
+
+/* the same, for a piece that opens whatever part it is worn on (no skull piece does) */
+static inline int h3_account_piece_open(char const *permutation, unsigned proofs)
+{
+	return h3_account_piece_open_on(permutation, -1, proofs);
 }
 
 static inline int h3_account_matchmaking_banned(struct h3_account const *account)
