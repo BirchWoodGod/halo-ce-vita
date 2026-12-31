@@ -793,6 +793,7 @@ void player_effect_get_screen_flash(
 
 			player_effect_globals->screen_fade.ticks = NONE;
 
+			HALO2(boolean h3_level_direct_loaded(void); unsigned char h3_damage_response_screen_flash(short, struct render_screen_flash *); /* port: a Halo 3 level's hit flashes as Halo 3's response (h3_damage_response.c) */ if (h3_level_direct_loaded() && h3_damage_response_screen_flash(local_player_index, screen_flash)) { } else)
 			if (effect->screen_flash_time_left > 0 ||
 				TEST_FLAG(effect->flags, _player_effect_screen_flash_just_started_bit))
 			{
