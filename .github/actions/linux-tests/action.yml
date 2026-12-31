@@ -24,7 +24,8 @@ runs:
           tools/test_delta_docs.py tools/test_delta_appearance.py tools/test_ce_client.py tools/test_render_device.py \
           tools/test_assert_side_effects.py tools/test_titles.py tools/test_titles_registry.py \
           tools/test_opensauce_initc.py tools/test_spv3_known_lua.py tools/test_pinned_fetches.py tools/test_map_share_spv3.py \
-          tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py tools/test_android_parity.py
+          tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py tools/test_android_parity.py \
+          tools/test_quiet_features.py
     # (the Legacy wire: Halo 1 games with OpenCE's machines of network 44,
     # 45 and 46 never break. Every message's bytes against upstream's table,
     # a game each way with each number over the loopback address (join,
