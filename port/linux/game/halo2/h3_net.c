@@ -202,6 +202,7 @@ static struct
 	struct h3_net_game game;
 	boolean game_set;           /* (the host's map and game set on its server) */
 	boolean player_added;       /* (this machine's player in the lobby) */
+	unsigned controllers_added; /* (the controllers 2 to 4 whose players are in it too: bit n controller n + 1) */
 	unsigned long since;        /* (the lobby's start, ms) */
 	/* the connection the lobby plays under (the server's, the client's), set
 	local while the front end's level loads after a game */
@@ -450,20 +451,22 @@ boolean h3_net_start(void)
 	if (!h3n.game_set)
 		game_apply();
 	if (!h3n.player_added)
-	{
 		h3n.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
-		/* (a mission hosted from the campaign lobby, or a custom game from its lobby: the controllers joined there play
-		too, split screen on this machine - h3_coop.c) */
-		if (h3n.player_added)
-		{
-			unsigned h3_coop_lobby_controllers(void);
-			unsigned joined = h3_coop_lobby_controllers();
-			short controller;
+	/* (a mission hosted from the campaign lobby, or a custom game from its lobby: the controllers joined there play too,
+	split screen on this machine - h3_coop.c. Added here, at START GAME, each once: the lobby's own update has put the
+	host's player in a second after it was hosted, so they can't wait for that one) */
+	if (h3n.player_added)
+	{
+		unsigned joined = h3_coop_lobby_controllers();
+		short controller;
 
-			for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+		for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+		{
+			if ((joined & (1u << controller)) && !(h3n.controllers_added & (1u << controller)) &&
+				network_game_client_add_player(global_network_game_client_get(), controller))
 			{
-				if ((joined & (1u << controller)) && network_game_client_add_player(global_network_game_client_get(), controller))
-					platform_log("h3 net: controller %d's player added (split screen on this machine)", (int)controller + 1);
+				h3n.controllers_added |= 1u << controller;
+				platform_log("h3 net: controller %d's player added (split screen on this machine)", (int)controller + 1);
 			}
 		}
 	}
