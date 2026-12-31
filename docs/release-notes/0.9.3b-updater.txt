@@ -1,0 +1,5 @@
+Halo 3 Forge, saved films and Theater, and a front end of our own for MCC's files.
+Halo 3 network co-op as the Arbiter and the Elites, and host migration on by default.
+Halo 2 and Halo 3 across file sets on more maps, with more rules from the decomps.
+Halo CE kill feed and scoreboard on Custom Edition maps, and Stubbs's own buttons.
+Halo 2 and Halo 3 don't mix with 0.9.3a: play on the same version as the host.
