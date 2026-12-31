@@ -821,6 +821,14 @@ boolean determinism_check_replaying(
 
 #else
 
+/* (a build without the check: a film still asks for the state's hash, and
+none is kept - films.c) */
+unsigned long long determinism_state_hash(
+	void)
+{
+	return 0;
+}
+
 boolean determinism_check_tick_a_frame(
 	void)
 {

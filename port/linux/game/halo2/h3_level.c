@@ -13732,7 +13732,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				}
 				area /= (float)(end - k);
 				for (j = k; j < end; j++)
-					s[j].center = isfinite(area) ? -area : 0.0f;
+					s[j].center = __builtin_isfinite(area) ? -area : 0.0f;
 			}
 		}
 		if (n && s)

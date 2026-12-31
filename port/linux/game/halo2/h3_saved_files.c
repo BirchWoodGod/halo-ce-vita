@@ -911,7 +911,7 @@ enum
 
 static int finite3(float const *v)
 {
-	return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]);
+	return __builtin_isfinite(v[0]) && __builtin_isfinite(v[1]) && __builtin_isfinite(v[2]);
 }
 
 static float length3(float const *v)
@@ -972,7 +972,7 @@ int h3sf_map_variant_read(uint8_t const *data, struct h3sf_blf const *blf, struc
 			(long)v->header.metadata.map_id);
 	for (k = 0; k < 6; k++)
 	{
-		if (!isfinite(v->bounds[k]) || fabsf(v->bounds[k]) > 100000.0f)
+		if (!__builtin_isfinite(v->bounds[k]) || fabsf(v->bounds[k]) > 100000.0f)
 			return why_set(why, why_size, "its bounds are not numbers");
 	}
 	for (k = 0; k < 3; k++)
@@ -980,7 +980,7 @@ int h3sf_map_variant_read(uint8_t const *data, struct h3sf_blf const *blf, struc
 		if (v->bounds[2 * k] > v->bounds[2 * k + 1])
 			return why_set(why, why_size, "its bounds are inside out");
 	}
-	if (!isfinite(v->budget) || !isfinite(v->spent) || v->budget < 0.0f || v->spent < 0.0f || v->budget > 1.0e6f || v->spent > 1.0e6f)
+	if (!__builtin_isfinite(v->budget) || !__builtin_isfinite(v->spent) || v->budget < 0.0f || v->spent < 0.0f || v->budget > 1.0e6f || v->spent > 1.0e6f)
 		return why_set(why, why_size, "its budget is not a number");
 	if (v->engine_subtype < 0 || v->engine_subtype > 15 || v->built_in > 1)
 		return why_set(why, why_size, "its game engine subtype is out of range");
@@ -1037,7 +1037,7 @@ int h3sf_map_variant_read(uint8_t const *data, struct h3sf_blf const *blf, struc
 				return why_set(why, why_size, "object %ld's axes are no directions", i);
 			if (ob->shape > 3 || ob->team > 9)
 				return why_set(why, why_size, "object %ld's boundary or team is none Halo 3 has", i);
-			if (ob->shape && (!isfinite(ob->width) || !isfinite(ob->length) || !isfinite(ob->top) || !isfinite(ob->bottom) ||
+			if (ob->shape && (!__builtin_isfinite(ob->width) || !__builtin_isfinite(ob->length) || !__builtin_isfinite(ob->top) || !__builtin_isfinite(ob->bottom) ||
 				ob->width < 0.0f || ob->width > 60.0f || ob->length < 0.0f || ob->length > 60.0f || ob->top < 0.0f || ob->top > 60.0f ||
 				ob->bottom < 0.0f || ob->bottom > 60.0f))
 			{
@@ -1062,7 +1062,7 @@ int h3sf_map_variant_read(uint8_t const *data, struct h3sf_blf const *blf, struc
 		q->placed = in8(&in, at + 6);
 		q->maximum_allowed = in8(&in, at + 7);
 		q->price = inf32(&in, at + 8);
-		if (i < v->quota_count && (!isfinite(q->price) || q->price > 1.0e6f || q->price < -1.0f))
+		if (i < v->quota_count && (!__builtin_isfinite(q->price) || q->price > 1.0e6f || q->price < -1.0f))
 			return why_set(why, why_size, "quota %ld's price is not a number", i);
 	}
 	for (k = 0; k < H3SF_SIMULATION_INDICES; k++)

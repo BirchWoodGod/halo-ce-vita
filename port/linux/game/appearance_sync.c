@@ -432,4 +432,27 @@ unsigned long appearance_sync_taken(void)
 	return appearance_sync.taken;
 }
 
+#else
+
+/* (a build without the game list's Delta profile: the looks stay here, and
+nothing is read or sent) */
+void appearance_sync_edited(long profile_index, int title)
+{
+	(void)profile_index;
+	(void)title;
+}
+
+void appearance_sync_update(void)
+{
+}
+
+void appearance_sync_halo1_update(void)
+{
+}
+
+unsigned long appearance_sync_taken(void)
+{
+	return 0;
+}
+
 #endif
