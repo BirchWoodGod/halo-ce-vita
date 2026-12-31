@@ -1056,6 +1056,7 @@ static void read_certificate_file(void)
 		memcpy(identity_copy, saved_copy, IDENTITY_ID_SIZE);
 		read_nameplates_file();
 		read_grants_file();
+		identity_saved_certificate_taken(&identity, identity_clock());
 		return;
 	}
 	/* (one that doesn't check is enrolled again) */

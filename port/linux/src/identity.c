@@ -935,6 +935,12 @@ void identity_have_certificate(struct identity_state *state, const struct identi
 	state->day_tries = 0;
 }
 
+void identity_saved_certificate_taken(struct identity_state *state, unsigned long now)
+{
+	if (state->has_certificate && now > state->issued + IDENTITY_LATER && now < state->refresh_at)
+		state->refresh_at = now;
+}
+
 /* a wait that doubles from first to IDENTITY_LATER with each count */
 static unsigned long growing(int first, int *count)
 {
