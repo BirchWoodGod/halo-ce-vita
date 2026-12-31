@@ -3731,6 +3731,12 @@ int halo2_mode_version_raised(void)
 
 	if (halo2_mode_game() == 3 && h3_menu_main_up())
 		return 40;
+#if defined(HALO_VITA)
+	/* (the Vita, Halo 2's main menu: in the top right corner - its list reaches the bottom, OTHER GAMES its last
+	row -, the display's 544 lines up less the corner's 26) */
+	if (halo2_mode_game() == 2)
+		return 544 - 26;
+#endif
 #endif
 	return 0;
 }

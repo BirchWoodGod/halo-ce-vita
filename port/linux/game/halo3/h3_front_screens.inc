@@ -163,7 +163,13 @@ static char const *front_end_setting(void)
 {
 	char const *value = config_string("halo3.front_end");
 
+#if defined(HALO_VITA)
+	/* (the Vita: the basic front end unless [halo3] front_end asks for this one - it draws through the overlay, which
+	is not proven on the Vita yet) */
+	return value && value[0] && strcmp(value, "auto") ? value : "basic";
+#else
 	return value && value[0] ? value : "auto";
+#endif
 }
 
 /* whether this front end is the one up, not the basic one's own screens: Halo 3 mode's front end without mainmenu.map
