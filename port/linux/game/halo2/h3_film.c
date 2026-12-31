@@ -129,9 +129,16 @@ void posix_directory_close(void *directory);
 
 enum
 {
-	H3_FILM_VERSION = 3,
-	/* a campaign film's (h3_film_campaign.inc: its chunk, its records): 4, as the Theater's multiplayer films are 3 */
-	H3_FILM_VERSION_CAMPAIGN = 4,
+	/* A film is played by running its ticks through this build's rules, so a
+	change to what a tick computes (damage, aim, melee, healing, who deals a
+	hit) is a new version: an older film then shows as another version's,
+	not played out of step. 5 (0.9.3b): the host deals its own projectile
+	hits for joined players (#4704), the body heals after its own stun
+	(#4685), melee (#4687) and aim assist (#4688); 3 before. */
+	H3_FILM_VERSION = 5,
+	/* a campaign film's (h3_film_campaign.inc: its chunk, its records): 6, as the Theater's multiplayer films are 5
+	(4 before, with them at 3) */
+	H3_FILM_VERSION_CAMPAIGN = 6,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
 	/* the recent films kept */
@@ -1889,8 +1896,8 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 		/* (a film of the other set of files - MCC's, the Xbox 360's - plays another map's tags: not in step here) */
 		entry->other_files = !halo3odst_mode_active() && entry->files[0] && halo3_files_set() &&
 			strcmp(entry->files, halo3_files_set()) != 0;
-		/* (a mission's film - version 4, its cfcg - is played from its level's start as a solo game; a game's -
-		version 3 - in the lobby the Theater hosts for it, and only a hosted game's: a game of this machine alone,
+		/* (a mission's film - version 6, its cfcg - is played from its level's start as a solo game; a game's -
+		version 5 - in the lobby the Theater hosts for it, and only a hosted game's: a game of this machine alone,
 		Forge's, has no lobby to host again) */
 		entry->local_game = !entry->campaign && !setup.has_network_game;
 		/* (a mission's film plays from its level's start: one begun past it was of a saved game taken - RESUME's -, whose
