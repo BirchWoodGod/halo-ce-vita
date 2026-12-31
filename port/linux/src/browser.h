@@ -248,16 +248,20 @@ known), or NULL */
 void browser_report_game(int teams, int red_score, int blue_score, int duration_seconds,
 	const struct browser_report_player *players, int count, const char *extra);
 
-/* a game this machine joined through an invite that ended: its report as
+/* a game this machine joined that ended: its report as
 this machine saw it (the host's statistics and scores, which every client
 is sent, and what this machine's own game saw of the kills), sent to the
 list server with this copy's player key, whoever hosted the game (a host of
 the game list's own builds reports it too; one of other builds does not),
 so that the server can record the games of hosts that do not report
 (port/linux/game/game_stats.c). extra: the report's other JSON members (the
-map, the game type, the reporting player, ...). 1 if it is to be sent, 0
-if not (no list server, reports of joined games off, or a game not joined
-through an invite). */
+map, the game type, the reporting player, ...). The report names its game
+by the invite it was joined through, else, for a host with no Delta session
+(a Legacy build's) joined at an internet address (from the list, by its
+address, by a server's change of game), by "game_key": the hash of that
+address and port (legacy_game_key_rules.h). 1 if it is to be sent, 0 if not
+(no list server, reports of joined games off, or a game with neither: a
+Delta host's joined another way, a system link game). */
 int browser_client_report(int teams, int red_score, int blue_score, int duration_seconds,
 	const struct browser_report_player *players, int count, const char *extra);
 

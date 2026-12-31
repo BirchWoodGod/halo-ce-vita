@@ -90,6 +90,13 @@ network_game_client_join_invite_host joins it again by */
 void network_game_client_joined_host_identifier(
 	char *text,
 	long size);
+/* the address (IPv4, first byte highest; 0 for none) and port the game
+last joined was joined at: an invite's tunnel's address for an internet
+play host's, the host's own for one joined by its address
+(browser_client_report's key of a game joined without an invite) */
+void network_game_client_joined_host_address(
+	unsigned long *address,
+	unsigned short *port);
 /* 1: the game the invite's host advertises through the tunnel, written to
 advertisement; 0: not advertised yet; -1: not an invite */
 long network_game_client_invite_host_advertisement(
