@@ -30,6 +30,7 @@ list.
 | Starting with no Halo map at all | Halo 2 and Halo 3 need one `bloodgulch.map` from Halo (Xbox, Custom Edition or MCC's Halo CE files); then the Xbox maps aren't needed | To do |
 | **HALO 2 MENUS**, **HALO 3 MENUS** and `halo2.gameplay` | Left as desktop settings when the modes came to Android | To do |
 | Halo 2's new lighting and shadows | Off until they are seen drawing right on a phone's GPU | To test |
+| Halo 2's **STENCIL SHADOWS** (`halo2.shadows = "stencil"`) | Shadow volumes fill a lot of screen, and a phone's GPU isn't made for that; the row says **NOT SUPPORTED** | Not planned |
 | Ragdolls | Built in, never played on a phone | To test |
 | **BRIGHTNESS** | Untested on the app's renderers | To test |
 | SPV3 online co-op (`network.opensauce_coop`) | Experimental on the desktop, untested on Android | To test |

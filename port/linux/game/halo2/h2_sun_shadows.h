@@ -19,7 +19,7 @@ does not light (its own lighting's shadow more than 60 degrees from the
 sun's: indoors, under a lamp) stays out of the map and keeps its
 projected shadow, in its own direction. In a network game
 no object is shaded below display.lighting_unit_floor. Not in split
-screen, on a Halo 3 level or with OpenGL. Drawing only: nothing the game
+screen, on a Halo 3 level, with OpenGL or with halo2.shadows "stencil". Drawing only: nothing the game
 keeps or sends changes.
 
 HALO_H2_MAX_SUN_SHADOWS=0: none at "max" (Halo 2's projected ones there);

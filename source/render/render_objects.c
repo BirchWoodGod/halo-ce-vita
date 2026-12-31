@@ -1033,6 +1033,7 @@ static boolean render_object_shadow_begin(
 	shadow_color.red = shadow_color.red * shadow_intensity + (1.f - shadow_intensity);
 	shadow_color.green = shadow_color.green * shadow_intensity + (1.f - shadow_intensity);
 	shadow_color.blue = shadow_color.blue * shadow_intensity + (1.f - shadow_intensity);
+	HALO2({ /* port: halo2.shadows "stencil" on a Halo 2 level: the shadow as a stencil volume, the projected one left out (h2_stencil_shadows.h; drawing only) */ extern unsigned char h2_stencil_shadows_cast(long object_index, float const *center, float radius, float const *direction, float const *color); if (h2_stencil_shadows_cast(data->object_index, &center.x, radius, &data->shadow_matrix.up.i, &shadow_color.red)) return FALSE; })
 
 	return rasterizer_environment_shadow_begin(
 		data->object_index,

@@ -278,6 +278,8 @@ short h2_shadows_tier(
 			tier = _h2_shadows_full;
 		else if (setting && !strcmp(setting, "cheap"))
 			tier = _h2_shadows_cheap;
+		else if (setting && !strcmp(setting, "stencil"))
+			tier = _h2_shadows_stencil;
 		else if (setting && !strcmp(setting, "off"))
 			tier = _h2_shadows_off;
 		else if (setting && !strcmp(setting, "auto"))
@@ -623,7 +625,9 @@ static float h2_shadows_view_alpha_kept(
 boolean h2_shadows_retail_rules(
 	void)
 {
-	return h2_shadows_active() == _h2_shadows_full;
+	short tier = h2_shadows_active();
+
+	return tier == _h2_shadows_full || tier == _h2_shadows_stencil;
 }
 
 /* whether HALO_H2_SHADOW_DIRECTION_OLD=1 asks for this engine's old

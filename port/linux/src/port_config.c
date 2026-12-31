@@ -2736,7 +2736,9 @@ static const struct config_setting config_settings[] =
 		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (as Halo 2\n"
 		"draws them: four a view, fading with distance; display.lighting \"max\"\n"
 		"casts them from the level's sun), \"cheap\" (every one, as the Xbox\n"
-		"draws Halo's) or \"off\". Empty, the default, is \"full\" on computers\n"
+		"draws Halo's), \"stencil\" (full's, drawn as hard stencil shadow\n"
+		"volumes: STENCIL SHADOWS in Settings; computers, not on the OpenGL\n"
+		"renderer) or \"off\". Empty, the default, is \"full\" on computers\n"
 		"and \"off\" on Android and the Vita. Changes at once." },
 	/* (ragdolls_props.c's props_tier) */
 	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
@@ -6605,7 +6607,7 @@ static const struct
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
-	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
+	{ "halo2.shadows", { "", "full", "cheap", "stencil", "off", "auto", NULL }, "each build's own" },
 	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
 	{ "halo2.physics_engine", { "classic", "rukus", NULL }, "\"classic\"" },
 #endif
