@@ -987,6 +987,13 @@ this machine will say HELLO */
 int delta_compat_join_mark(unsigned short *name, int count);
 /* port: the joined game's host's identifier (its XNADDR's abEnet) */
 static byte network_game_client_joined_host[6];
+#ifdef HALO_GAME_BROWSER
+/* port: the address and port the game being joined was joined at (IPv4,
+first byte highest; 0 for none): a host joined without an invite is named
+by them in its players' reports (network_game_client_joined_host_address) */
+static unsigned long network_game_client_joined_address;
+static word network_game_client_joined_port;
+#endif
 static void network_game_client_delta_frame(struct network_game_client *client);
 void delta_peer_game_stop(int host);
 unsigned delta_peer_game_host_number(void);
@@ -2503,6 +2510,12 @@ boolean network_game_client_initiate_join_game(
 	/* (its host's identifier, its XNADDR's abEnet: the game joined again
 	once a map it needs is downloaded, browser_screen.c) */
 	csmemcpy(network_game_client_joined_host, game->xnaddr.data + 2, sizeof(network_game_client_joined_host));
+#ifdef HALO_GAME_BROWSER
+	/* (where it is joined: an IPv4 address, or none) */
+	network_game_client_joined_address = address && address->address_length == IPV4_ADDRESS_LENGTH ?
+		(unsigned long)address->address.long_words[0] : 0;
+	network_game_client_joined_port = address ? address->port : 0;
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_GAME_REPORTS)
 	/* (the invite's report: the desktop builds' game list, a console's
 	reports, p2p.c) */
@@ -4662,6 +4675,14 @@ void network_game_client_joined_host_identifier(
 		return;
 	for (index = 0; index < 6; index++)
 		snprintf(text + index * 2, 3, "%02x", network_game_client_joined_host[index]);
+}
+
+void network_game_client_joined_host_address(
+	unsigned long *address,
+	unsigned short *port)
+{
+	*address = network_game_client_joined_address;
+	*port = network_game_client_joined_port;
 }
 
 long network_game_client_invite_host_advertisement(

@@ -28,7 +28,9 @@ was known ("sources").
 The host's report goes with the game's listing (game_engine_report_game). A
 client that joined through an invite sends its own report a few seconds
 after the game ends (browser_client_report), whoever hosted it, so that a
-game whose host does not report is recorded too. A console sends only that
+game whose host does not report is recorded too; so does one that joined a
+Legacy host (no Delta session) at its internet address, the game named by
+that address's hash. A console sends only that
 one (console_reports_joined_game): it keeps fewer players who left
 (MAXIMUM_DEPARTED_PLAYERS), whose lines in a client's report are the
 scoreboard's numbers anyway.
@@ -682,7 +684,8 @@ static void stats_client_report(
 		delta_legacy_announce());
 	game_stats_game_extra(FALSE, extra + used, (long)sizeof(extra) - used);
 	/* (told only when one is sent: none without a list server, with
-	reports of joined games off, or for a game not joined by its invite) */
+	reports of joined games off, or for a game not joined by its invite
+	that is not a Legacy host's at an internet address) */
 	if (stats_send_client_report(
 		teams,
 		teams ? game_engine_get_team_score(0) : 0,
