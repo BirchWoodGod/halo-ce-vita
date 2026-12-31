@@ -14,6 +14,9 @@ font is named by Halo 3's text widget "custom font" id (0 terminal, 1 body,
 11 font pixels tall, Halo 3's HUD lines' -, for text that has no Halo 3 font to draw it: MCC's files have no font
 package. Ready by itself, whatever h3_font_ready says; none where the build has no overlay fonts) */
 #define H3_FONT_OURS 16
+/* (MCC's icon package's menu font - the controller's buttons at U+E100..., no letters -, h3_font.c's
+icons_load; also drawn by every font for a button's picture it lacks. None with the disc's files) */
+#define H3_FONT_ICONS 17
 
 boolean h3_font_ready(void);
 boolean h3_font_has(short font_id, wchar_t character);
@@ -32,6 +35,10 @@ struct h3_font_glyph
 	struct bitmap_data *texture;
 };
 boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph);
+/* a weapon's picture, a character of the HUD's font (U+E112 up), from the font package or, where there is none, MCC's
+icon package; FALSE none */
+boolean h3_font_picture(wchar_t character, struct h3_font_glyph *glyph);
+void h3_font_picture_draw(struct h3_font_glyph const *glyph, float x, float bottom, float scale, pixel32 color);
 void h3_font_discard(void);
 
 #endif

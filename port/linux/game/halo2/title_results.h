@@ -37,9 +37,14 @@ enum
 	TITLE_RESULTS_STATISTICS = 64,
 	TITLE_RESULTS_MEDALS = 64,
 	TITLE_RESULTS_EVENTS = 4000,
+	/* sampled positions kept: past it, every other one of each
+	player's goes and the interval doubles */
+	TITLE_RESULTS_POSITIONS = 16000,
 	TITLE_RESULTS_KEY = 64,
 	TITLE_RESULTS_NAME = 48,
 	TITLE_RESULTS_TEXT = 96,
+	/* a network's domain (networks.h's NETWORKS_DOMAIN_SIZE) */
+	TITLE_RESULTS_HOME = 254,
 };
 
 enum
@@ -57,6 +62,9 @@ enum
 	TITLE_RESULTS_OBJECTIVE_BOMB,
 	TITLE_RESULTS_OBJECTIVE_BALL,
 	TITLE_RESULTS_OBJECTIVE_HILL,
+	/* (Halo 3's: its VIP and its juggernaut) */
+	TITLE_RESULTS_OBJECTIVE_VIP,
+	TITLE_RESULTS_OBJECTIVE_JUGGERNAUT,
 };
 
 /* a kill event's marks */
@@ -70,11 +78,13 @@ enum
 };
 
 /* a weapon's (the damage's tag folder, as Halo 1's events name it): the
-original's damage categories' seven counts */
+original's damage categories' seven counts, and Halo 3's damage reporting
+type of its tags (-1: none) */
 struct title_results_weapon
 {
 	char key[TITLE_RESULTS_KEY];
 	uint32_t kills, deaths, betrayals, suicides, headshots, shots_fired, shots_hit;
+	int damage_type;
 };
 
 /* a counted thing by its key ("kills", "multiple_kill_2") */
@@ -92,6 +102,10 @@ struct title_results_player
 	int bot;
 	int quit;
 	int machine; /* -1 unknown */
+	/* (Halo 3's) the domain of the network that vouches for the player: the
+	one whose root key signed the issuer certificate of the card the host
+	checked ("": no card; not written) */
+	char home[TITLE_RESULTS_HOME];
 	int color; /* the armor's (0-17), -1 none */
 	int place; /* 0 first */
 	long score;
@@ -102,6 +116,9 @@ struct title_results_player
 	struct title_results_count statistics[TITLE_RESULTS_STATISTICS];
 	int medal_count;
 	struct title_results_count medals[TITLE_RESULTS_MEDALS];
+	/* (Halo 3's) the medals by the original's slots (none: not written) */
+	int medal_slot_count;
+	struct title_results_count medal_slots[TITLE_RESULTS_MEDALS];
 	int weapon_count;
 	struct title_results_weapon weapons[TITLE_RESULTS_WEAPONS];
 	/* versus[j]: kills of the player at index j (the document's slots);
@@ -137,6 +154,14 @@ struct title_results_event
 	int marks;
 	int objective;
 	int weapon; /* a kill's: an index into title_results_game.weapon_keys, -1 none */
+};
+
+/* where a living player stood, sampled for heatmaps */
+struct title_results_position
+{
+	float seconds;
+	int player; /* the document's slot */
+	float position[3];
 };
 
 /* a variant's setting (its name, its value) */
@@ -177,11 +202,24 @@ struct title_results_game
 	int event_count;
 	long events_dropped;
 	struct title_results_event events[TITLE_RESULTS_EVENTS];
+	/* each living player's position every positions_seconds (the
+	interval at the end: it doubles each time the room fills); none: no
+	"positions" member */
+	int positions_seconds;
+	int position_count;
+	long positions_dropped;
+	struct title_results_position positions[TITLE_RESULTS_POSITIONS];
 };
 
 /* (title_results.c) the document as JSON, malloc'd and terminated, its
 length in *length; NULL out of memory */
 char *title_results_json(struct title_results_game const *game, size_t *length);
+/* a copy's own result of the game (title-results.md, "Each copy's own
+result"): the scoreboard as this copy saw it, its own players (local, of
+local_count slots of game's players) marked, for the services' agreement
+check against the host's document. No statistics, events or machines.
+Malloc'd and terminated as title_results_json's */
+char *title_results_own_json(struct title_results_game const *game, int const *local, int local_count, size_t *length);
 /* the document let go, with the allocator title_results.c was built with
 (the game's, in the game; the C library's, in the host test) */
 void title_results_free(char *json);
@@ -193,6 +231,9 @@ struct title_results_weapon *title_results_weapon_of(struct title_results_player
 int title_results_weapon_key(struct title_results_game *game, char const *key);
 /* an event added (dropped and counted past TITLE_RESULTS_EVENTS) */
 struct title_results_event *title_results_event_add(struct title_results_game *game);
+/* a sampled position added; with the room full, every other one of each
+player's is dropped first (counted) and positions_seconds doubles */
+void title_results_position_add(struct title_results_game *game, float seconds, int player, float const *position);
 
 /* ---------- title_results_game.c: the game's side (a host's, Ark titles) */
 

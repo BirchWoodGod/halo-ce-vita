@@ -12,8 +12,9 @@ instead (`display.high_res_font`, from `data/fonts/` beside the maps).
 | File | Draws | From |
 | --- | --- | --- |
 | `CyborgInterfaceGothic-Regular.ttf` | `ui\large_ui`, `ui\interstate`, `ui\small_ui`, our own screens' text, Chupathingy's loading picture, and the titles when `display.title_font` is `"cyborg"` (`port/assets/titles_cyborg`) | Cyborg Interface Gothic by fizzy (below) |
-| `ChupathingyTitles-Regular.ttf` | the menus' titles, as pictures (`port/assets/titles`), and our own screens' titles: `display.title_font = "classic"`, the default | Chupathingy Titles: Newtown, respaced for this project (`tools/title_font.py`) |
-| `Newtown-Regular.ttf` | (Chupathingy Titles' source) | Newtown by Roger White, unmodified |
+| `ChupathingyTitles-Regular.ttf` | the menus' titles, as pictures (`port/assets/titles`), and our own screens' titles: `display.title_font = "classic"`, the default | Chupathingy Titles: Halo Classic Title, its vertical metrics set for this project (`tools/title_font.py`) |
+| `classic_title.ttf` | (Chupathingy Titles' source) | Halo Classic Title by Aaron Summers, unmodified |
+| `SairaSemiCondensed-Medium.ttf`, `SairaSemiCondensed-Regular.ttf` | Halo 3 mode's own front end in the Online menu style (`port/linux/game/halo3/h3_front_screens.inc`): Medium for titles, Regular for rows | Saira Semi Condensed by Omnibus-Type (The Saira Project Authors), SIL Open Font License 1.1 with the reserved font name "Saira" (`SairaSemiCondensed-OFL.txt`), unmodified; the faces the owner's Halo CE Vita uses for its Online menu style |
 | `Hack-Bold.ttf` | the console's text (`terminal.c`), the `"console"` role in `fonts.json`: never a player's font | Hack 3.003 by Source Foundry, Bold, unmodified (below) |
 | `Overpass-900.ttf` | (drew the large tags until 0.8.0) | Overpass, weight 900 (Black) |
 | `Overpass-750.ttf` | (drew `ui\small_ui` until 0.8.0) | Overpass, weight 750 |
@@ -59,14 +60,15 @@ the Bitstream Vera glyphs (`Hack-LICENSE.txt`, both texts). The original
 Xbox and the consoles draw the map's console font, as retail.
 
 The menus' titles are pictures of text in the maps, set in another
-commercial typeface. Chupathingy Titles stands in for it: Newtown, a
-typeface in the same style by Roger White (1994), which its author released
-into the public domain (`Newtown-LICENSE.txt` quotes his statement and where
-it is archived), respaced for this project. Only its spacing is changed,
-its outlines are Newtown's: each letter's side spaces and the kerning pairs
-are measured from where the letters sit in the maps' titles. Chupathingy
-Titles is under the SIL Open Font License 1.1 (`ChupathingyTitles-OFL.txt`,
-which keeps its copyright line), without a Reserved Font Name.
+commercial typeface. Chupathingy Titles stands in for it: Halo Classic
+Title by Aaron Summers (2026), a recreation of Halo's large menu font,
+which its author dedicated to the public domain under CC0 1.0
+(`Classic-Title-LICENSE.txt`). OpenRift brought it to the project. Its
+outlines, spacing and kerning are its own. Only its names and its vertical
+metrics change: they are the ones the menus were laid out with, scaled to
+its capitals, so the overlay's titles keep their size. Chupathingy Titles is
+under the SIL Open Font License 1.1 (`ChupathingyTitles-OFL.txt`, which
+keeps its copyright line), without a Reserved Font Name.
 `tools/title_assets.py` draws the menus' titles with it (the classic set,
 `port/assets/titles`), each letter where the map's letter is, and
 `tools/ce_menus.py --titles` the titles our menus add (`ce/port`). The
@@ -95,10 +97,10 @@ maps, or a modified `ui.map`), and for the main menu's items, the carnage
 report and our own screens, the classic set is drawn. Thanks to OpenRift412,
 whose #1103 showed how the titles should look in Halo's own lettering.
 
-To measure Chupathingy Titles'
-spacing again and draw the titles again:
+To compare Chupathingy Titles' spacing with the maps' titles, build it
+again and draw the titles again:
 
-    python3 tools/title_font.py --measure    # paste the values into tools/title_font.py
+    python3 tools/title_font.py --measure    # the maps' spacing, in the font's units
     python3 tools/title_font.py
     python3 tools/title_assets.py --map assets/maps/ui.map
     python3 tools/title_assets.py --map assets/maps/ui.map --set cyborg

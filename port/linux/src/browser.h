@@ -156,6 +156,13 @@ struct browser_game
 /* the files this copy plays a title's games with (halo2_files.h's sets),
 NULL for a title that has none to say (Halo 1's) or none found */
 const char *browser_files_set(int title);
+/* whether this copy's files of the title have the Xbox's Halo 2 map packs' maps (Halo 2 alone): the
+matchmaking set HALO2_FILES_SET_MAP_PACKS, "h2packs" */
+int browser_files_map_packs(int title);
+/* the sets a title's matchmaking says this copy has (Halo 2, Halo 3): its
+files' set, with Halo 2's map packs and Halo 3's cross-set mark; 1, or 0
+(out "") when its files aren't known yet or the title has none */
+int browser_files_match_sets(int title, char *out, int size);
 /* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
 when not said */
 const char *browser_files_tag(const char *files);
@@ -515,6 +522,12 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* whether this player's voice chat is on, said with the activity (another
+title's only: Halo 2's friend record's voice flag, delta_presence.h) */
+void browser_presence_voice(int on);
+/* the members a title adds after the activity (delta_presence_detail_fields'
+text, "" none), sent with the next activity of that title */
+void browser_presence_detail(int title, const char *members);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,
@@ -622,6 +635,10 @@ enum
 	BROWSER_CLIP_FAILED,
 };
 int browser_clip_upload(const char *path, const unsigned char *token);
+/* a GET of url with this device's token (Authorization: Delta): its HTTP
+status, 401 when there is no token to send; its body in response, its
+length in *length. The browser thread's (the game files' test channel) */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size);
 int browser_clip_state(void);
 /* the clips in <data root>/clips (capture's: *.mp4 no bigger than the site
 takes), newest first, at most most (16): their paths and file names; the
@@ -668,8 +685,10 @@ search as last heard into match, when its serial is not *serial; 1 when the
 site has matchmaking (FIND GAME shows), else 0 */
 struct social_match;
 int browser_match_get(struct social_match *match, int *serial);
-/* the playlists asked for again soon (the Guide opened) */
+/* the playlists asked for again soon (the Guide opened), or at once (a
+matchmaking screen opened with none this copy can play) */
 void browser_match_list(void);
+void browser_match_list_now(void);
 /* an action ("search" a playlist ID, "cancel", "joined" or "failed" a match
 ID), with the local players and a copy with no profile's game name; one at a
 time (0 if one is waiting to go). Its result as browser_social_result's */
@@ -816,6 +835,11 @@ int browser_identity_card(const unsigned char *account, unsigned char *certifica
 machine's clock, and the certificate's issuer's (IDENTITY_NAMEPLATE_SIZE and
 IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
 int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer);
+/* the account's grant (CGRT) for a title (3 Halo 3; 0 the account's own
+roles) that came with this copy's device certificate, in date by this
+machine's clock, and the certificate's issuer's (IDENTITY_GRANT_SIZE and
+IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
+int browser_identity_grant(int title, unsigned char *grant, unsigned char *issuer);
 /* the device key's signature of message (64 bytes), and its public key
 (may be NULL): 1, else 0 (no device key) */
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key);

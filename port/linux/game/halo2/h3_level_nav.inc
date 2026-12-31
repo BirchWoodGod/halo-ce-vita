@@ -108,23 +108,129 @@ H3_ALIGN static int navf_surface(struct collision_bsp const *b, long surface, fl
 	return count;
 }
 
-/* whether a face of these corners is walkable by the level's rule (pathfinding_write): facing up, or a
-step's riser */
-H3_ALIGN static boolean navf_walkable(float const (*ring)[3], int count, float const normal[3])
+/* a surface's ring and normal where it is placed (matrix: an object's; NULL: the level's own); 0 for a
+damaged one */
+H3_ALIGN static int navf_surface_placed(struct collision_bsp const *b, long surface, float const *matrix,
+	float (*ring)[3], float normal[3])
 {
-	float low = 1e30f, high = -1e30f;
+	float local[NAVF_RING][3], up[3], length;
+	unsigned char flags;
+	int count = navf_surface(b, surface, matrix ? local : ring, normal, &flags), k, c;
+
+	if (count < 3 || !matrix)
+		return count;
+	for (c = 0; c < 3; c++)
+		up[c] = normal[0] * matrix[c] + normal[1] * matrix[3 + c] + normal[2] * matrix[6 + c];
+	length = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+	if (length < 1e-6f)
+		return 0;
+	for (c = 0; c < 3; c++)
+		normal[c] = up[c] / length;
+	for (k = 0; k < count; k++)
+		merge_point(matrix, local[k], ring[k]);
+	return count;
+}
+
+/* a ring's lowest and highest points */
+H3_ALIGN static void navf_heights(float const (*ring)[3], int count, float *low, float *high)
+{
 	int k;
+
+	*low = 1e30f, *high = -1e30f;
+	for (k = 0; k < count; k++)
+	{
+		*low = ring[k][2] < *low ? ring[k][2] : *low;
+		*high = ring[k][2] > *high ? ring[k][2] : *high;
+	}
+}
+
+/* whether a steep surface whose top is at high has a floor at its top, across an edge that reaches it: a
+step's riser has its tread there. A steep slope cut into short faces (Valhalla's turret rock, #4468) has
+only more of the slope above each, so it is no step. depth: how many more short steep faces of the same
+top it looks across (a riser cut in two) */
+H3_ALIGN static boolean navf_tread_above(struct collision_bsp const *b, long surface, float const *matrix, float high,
+	int depth)
+{
+	unsigned char const *s = b->arrays[5] + COLLISION_SIZE(b, 5) * surface;
+	unsigned long first = b->large ? read32(s + 4) : (unsigned short)read16(s + 2), edge = first;
+	int steps = 0;
+
+	if (first >= (unsigned long)b->counts[6])
+		return FALSE;
+	do
+	{
+		unsigned char const *e = b->arrays[6] + COLLISION_SIZE(b, 6) * edge;
+		unsigned long ends[2], left, right_surface, other;
+		float top = -1e30f;
+		int right, k;
+
+		if (b->large)
+		{
+			ends[0] = read32(e), ends[1] = read32(e + 4);
+			left = read32(e + 16), right_surface = read32(e + 20);
+			right = right_surface == (unsigned long)surface;
+			edge = read32(e + 8 + 4 * right);
+		}
+		else
+		{
+			ends[0] = (unsigned short)read16(e), ends[1] = (unsigned short)read16(e + 2);
+			left = (unsigned short)read16(e + 8), right_surface = (unsigned short)read16(e + 10);
+			right = right_surface == (unsigned long)surface;
+			edge = (unsigned short)read16(e + 4 + 2 * right);
+		}
+		other = right ? left : right_surface;
+		for (k = 0; k < 2; k++)
+		{
+			float p[3], w[3];
+			int c;
+
+			if (ends[k] >= (unsigned long)b->counts[7])
+				return FALSE;
+			for (c = 0; c < 3; c++)
+				p[c] = readf(b->arrays[7] + COLLISION_SIZE(b, 7) * ends[k] + 4 * c);
+			if (matrix)
+				merge_point(matrix, p, w);
+			else
+				memcpy(w, p, sizeof(w));
+			top = w[2] > top ? w[2] : top;
+		}
+		if (top >= high - 0.02f && other < (unsigned long)b->counts[5] && other != (unsigned long)surface)
+		{
+			float ring[NAVF_RING][3], normal[3], low2, high2;
+			int count = navf_surface_placed(b, (long)other, matrix, ring, normal);
+
+			if (count >= 3)
+			{
+				if (normal[2] > 0.7f)
+					return TRUE;
+				navf_heights((float const (*)[3])ring, count, &low2, &high2);
+				if (depth > 0 && normal[2] > -0.2f && fabsf(high2 - high) <= 0.02f && high2 - low2 <= 0.35f &&
+					navf_tread_above(b, (long)other, matrix, high, depth - 1))
+				{
+					return TRUE;
+				}
+			}
+		}
+	} while (edge != first && edge < (unsigned long)b->counts[6] && ++steps < NAVF_RING);
+	return FALSE;
+}
+
+/* whether a surface of these corners (where it is placed) is walkable by the level's rule
+(pathfinding_write): facing up, or a step's riser - steep, at most 0.35 from bottom to top, with a floor
+at its top (navf_tread_above). HALO_H3_NAV_RISER_TREAD=0: any short steep face, as before */
+H3_ALIGN static boolean navf_walkable(struct collision_bsp const *b, long surface, float const *matrix,
+	float const (*ring)[3], int count, float const normal[3])
+{
+	float low, high;
 
 	if (normal[2] > 0.7f)
 		return TRUE;
 	if (normal[2] <= -0.2f)
 		return FALSE;
-	for (k = 0; k < count; k++)
-	{
-		low = ring[k][2] < low ? ring[k][2] : low;
-		high = ring[k][2] > high ? ring[k][2] : high;
-	}
-	return high - low <= 0.35f;
+	navf_heights(ring, count, &low, &high);
+	if (high - low > 0.35f)
+		return FALSE;
+	return env_float("HALO_H3_NAV_RISER_TREAD", 1.0f) == 0.0f || navf_tread_above(b, surface, matrix, high, 1);
 }
 
 struct navf_object
@@ -252,7 +358,7 @@ H3_ALIGN static void navf_gather_objects(struct navf *m, struct navf_object cons
 			for (k = 0; k < count; k++)
 				merge_point(x, ring[k], world[k]);
 			/* (what nothing walks on is a wall: in the way of what walks beside it) */
-			if (!navf_walkable((float const (*)[3])world, count, up))
+			if (!navf_walkable(n->bsp, s, x, (float const (*)[3])world, count, up))
 			{
 				navf_wall_add(m, (float const (*)[3])world, count, up);
 				continue;
@@ -329,7 +435,7 @@ H3_ALIGN static void navf_gather_level(struct navf *m, struct collision_bsp cons
 			m->damaged++;
 			continue;
 		}
-		if (!navf_walkable((float const (*)[3])ring, count, normal))
+		if (!navf_walkable(level, s, NULL, (float const (*)[3])ring, count, normal))
 		{
 			navf_wall_add(m, (float const (*)[3])ring, count, normal);
 			continue;

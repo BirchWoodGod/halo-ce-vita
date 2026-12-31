@@ -63,15 +63,17 @@ players can't reach a server there.
    in-game Server Browser.
 
 7. Ports: the server needs none forwarded in most cases. If your firewall
-   blocks incoming UDP, or some players can't join, open UDP 2302 (internet
-   play, `HALO_NET_TUNNEL_PORT`). Players on your local network also use UDP
+   blocks incoming UDP, or some players can't join, open UDP 2302. The
+   compose file already fixes internet play on that port
+   (`HALO_NET_TUNNEL_PORT`); without Compose, set `HALO_NET_TUNNEL_PORT=2302`
+   yourself. Players on your local network also use UDP
    5150 and 5160.
 
 8. To manage it from your account on the site, link it: `docker attach`
    to the container, type `sv_link`, and open the link it prints, signed in
    ([Moderation](moderation.md#the-link-to-the-chupathingy-site-optional)).
    Or sign in at
-   [stats.chupathingy.org/servers/link](https://stats.chupathingy.org/servers/link)
+   [chupathingy.org/account/servers/add](https://chupathingy.org/account/servers/add)
    and enter the code. Ctrl+P then Ctrl+Q leaves the console without
    stopping the server.
 
@@ -83,6 +85,7 @@ docker run -d --name my-server --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   --memory 1g --pids-limit 256 \
   -e HALO_DEDICATED=playlists/free_for_all.txt -e HALO_DEDICATED_NAME="My Server" \
+  -e HALO_NET_TUNNEL_PORT=2302 \
   -v "$PWD/data:/data" ghcr.io/chupathingyce/server:latest
 ```
 
@@ -128,6 +131,7 @@ docker run -d --name my-server --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   --memory 1g --pids-limit 256 \
   -e HALO_DEDICATED=playlists/free_for_all.txt -e HALO_DEDICATED_NAME="My Server" \
+  -e HALO_NET_TUNNEL_PORT=2302 \
   -v /path/to/data:/data chupathingyce-server
 ```
 
@@ -172,7 +176,7 @@ chupathingyce-server-linux-x64/chupathingyce-server` builds a 64-bit
 services that run it are restarted by hand.
 
 The settings are in `/opt/halo-dedicated/dedicated.env` on the host (from
-`deploy/dedicated.env` the first time); after a change,
+`server/deploy/dedicated.env` the first time); after a change,
 `sudo systemctl restart halo-dedicated`. The server's log is
 `/opt/halo-dedicated/data/logs/debug.txt` (until 0.8.0,
 `/opt/halo-dedicated/data/debug.txt`), the service's
@@ -186,7 +190,7 @@ anyone who joins.
 ### More servers on the same host
 
 Each further server is the `halo-dedicated@<name>` service: the same image,
-its settings in `deploy/instances/<name>.env` (`team.env`: Team Slayer on
+its settings in `server/deploy/instances/<name>.env` (`team.env`: Team Slayer on
 every map), its own data folder `/opt/halo-dedicated/instances/<name>`
 (saves, `logs/debug.txt`), and the first server's maps and playlists, read-only.
 All play on the host's network, each with system link on a loopback address
@@ -247,7 +251,7 @@ saves), and takes about 3 seconds. A host that does not answer in 20
 seconds gives `{"ok": false, "error": "no answer from the host"}` (exit
 status 1).
 
-`deploy/deploy-probe.sh user@host path/to/chupathingyce-server "<site's SSH key>"`
+`server/deploy/deploy-probe.sh user@host path/to/chupathingyce-server "<site's SSH key>"`
 puts it on a dedicated server's host beside the server, which it leaves as
 it is: a `halo-probe` image (the same Dockerfile), `probe.sh`, which runs
 one probe in a container of its own that goes when it is done, and a

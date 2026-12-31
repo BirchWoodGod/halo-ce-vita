@@ -128,23 +128,28 @@ carnage report when one came.
  "teams": [{"team", "place", "score", "kills", "deaths", "assists",
             "betrayals", "suicides"}],
  "machines": [{"machine", "host", "initial_host", "connected", "bot"}],
- "players": [{"slot", "name", "team", "bot", "quit", "machine", "color"?,
+ "players": [{"slot", "name", "team", "bot", "quit", "machine",
+              "home"? (Halo 3), "color"?,
               "place", "score", "kills", "deaths", "assists", "betrayals",
               "suicides", "joined", "left" (seconds since the start; -1
               still in),
               "statistics": {name: count},
               "medals": {key: count},
+              "medal_slots"?: {name: count} (Halo 3),
               "weapons": [{"weapon" (tag folder), "kills", "deaths",
                            "betrayals", "suicides", "headshots",
-                           "shots_fired", "shots_hit"}],
+                           "shots_fired", "shots_hit",
+                           "damage_type"? (Halo 3)}],
               "versus": {"killed": [by slot], "killed_by": [by slot]}}],
  "weapons": [tag folder, ...],
  "events": [{"t", "kind": "kill", "killer", "victim" (slots, -1 none),
              "weapon" (index into weapons, -1 unknown), "killer_pos"?,
              "victim_pos"?, "headshot"?, "betrayal"?, "suicide"?}
           | {"t", "kind": "holder" | "flag_score", "player",
-             "objective": flag|bomb|ball|hill, "pos"}],
- "limits": {"events" (4000), "dropped"}}
+             "objective": flag|bomb|ball|hill|vip|juggernaut, "pos"}],
+ "positions"?: [[t, slot, x, y, z]] (Halo 2, Halo 3),
+ "limits": {"events" (4000), "dropped", "positions"? (16000),
+            "positions_seconds"?, "positions_dropped"?}}
 ```
 
 `t` is seconds since the game started. Positions are world units
@@ -152,7 +157,31 @@ carnage report when one came.
 A kill with `killer` -1 is a death no player caused (a fall, a kill volume);
 `suicide` is a player's own kill.
 Past 4000 events, the rest are dropped and counted. Unlike the originals'
-1000-entry ring, nothing is overwritten.
+1000-entry ring, nothing is overwritten. `positions` has a room of its own,
+so samples never push out an event.
+
+### Each copy's own result
+
+The originals settled a game with a report from every machine, not the
+host's alone (Halo 2's Xbox Live arbitration report,
+`src/online_session_and_ratings.cpp` `online_round_build_statistics`). Ours
+is each copy's own result: the scoreboard as that copy saw it, its own
+players marked, for the services to check against the host's document.
+
+```
+{"version": 1, "kind": "own", "title": "halo2" | "halo3",
+ "game": {"invite"?, "map", "gametype", "playlist"?, "teams", "ended"},
+ "reporter": {"slots": [this copy's players' slots]},
+ "teams": [{"team", "place", "score"}],
+ "players": [{"slot", "name", "team", "bot", "quit", "place", "score",
+              "kills", "deaths", "assists", "betrayals", "suicides"}]}
+```
+
+Slots and names are the host's document's. No statistics, events, machines
+or anything about a player's machine. Written by `title_results.c`
+(`title_results_own_json`); each copy sends it signed by its device token
+(`Authorization: Delta`), the route coming with the services' agreement
+check. Not sent yet.
 
 ### Halo 2's statistics, by the original's names
 
@@ -198,6 +227,21 @@ Halo 2's 24 medals use the carnage report's keys (`multiple_kill_2` ...
 (`include/game_results_queries.h` `e_game_medal`). Two medals are always 0,
 as in the original: `killed_vehicle` (10) and `bomb_defused` (23).
 
+### Our extra medals in Halo 2's spare slots
+
+Halo 2's record has 32 medal slots, and the last eight (78 to 85 in the
+statistic table, `unused1` to `unused8`) are never written by the original.
+Our own extra medals use them, so they go in the same `medals` map with no
+new format. They are counted on the host for the report only. Halo 2's HUD
+and its postgame report never show them.
+
+| Key | Slot | Earned by |
+| --- | --- | --- |
+| `killjoy` | 78 (`unused1`) | killing an enemy on a spree of 5 or more (Halo 2's own "spree ended" moment) |
+| `kill_from_the_grave` | 79 (`unused2`) | a kill made while the killer is dead |
+
+Slots 80 to 85 are free. A service that doesn't know a key leaves it out.
+
 ### Weapons
 
 The original kept its 45 damage categories (`src/game_results_recording.cpp`
@@ -209,6 +253,31 @@ A Halo 2 or Halo 3 level names its tags flat, and its weapon's damage
 after the weapon: `h2\weapons\smg bullet damage` and `h2\weapons\smg
 melee` count for `h2\weapons\smg`. Damage of no weapon (a fall, a kill
 volume) is `globals`.
+
+### Halo 2's events and positions
+
+The original kept three kinds of event in its game results, each with the
+time and where it happened (`src/game_results_recording.cpp`):
+
+- **A kill** (`game_results_record_kill`, from
+  `src/multiplayer_score_tracking.cpp` `game_engine_score_unit_death`): the
+  killer, the victim, both positions and the damage category. Only an
+  enemy's kill was kept, and only when both positions were known.
+- **An objective holder** (`game_results_record_objective_holder`): a
+  flag's or the bomb's carrier, the ball's, or a player on the hill, with
+  their position, at most once a second across all players.
+- **A flag score** (`game_results_record_flag_score`): the scorer's
+  position and the flag.
+
+A position was the player's unit's, or their dead body's
+(`src/game_results_record_and_updates.cpp` `player_get_body_position`).
+This document sends the same events, and the deaths the original left
+out too (betrayals, suicides, falls), with whatever positions are known.
+
+The original sent no position samples. For heatmaps, a Halo 2 game also
+sends `positions`, as Halo 3's below: each living player's position every
+`network.events_positions` seconds, Halo 1's rows, with the same 16000-row
+room and the same thinning.
 
 ### What the originals sent that this does not
 
@@ -229,14 +298,119 @@ volume) is `globals`.
 
 ### Halo 3
 
-A Halo 3 game sends the same document. It already has:
+A Halo 3 game sends the same document, with:
 
 - the game, variant, teams and machines;
 - every player's counts, weapons and versus;
 - kill events with positions;
-- Halo 3's medals by the map's names (`h3_medals.c`).
+- Halo 3's medals by the map's names (`h3_medals.c`);
+- Halo 3's statistics by the original's names, its medals by the original's
+  slots, each weapon's damage reporting type, and its carriers as holder
+  events (`h3_results.c`, filled by the Halo 3 game types).
 
-Halo 3's own statistics (its 51), its medal slots by the original's
-indexes, its 61 damage reporting types, and its carry events from each
-game type are collected by the Halo 3 port. They are added to the same
-document under the same keys scheme, version 1.
+#### Halo 3's statistics, by the original's names
+
+Each player's `statistics` uses Halo 3's own names, in `snake_case`. The
+original's index is in parentheses (`game/game_results.cpp`, the statistic
+table; its writers are the game engines' calls to
+`game_results_statistic_increment`). Each is sent in the game types it
+belongs to. Times are whole seconds.
+
+| Key | Original | How it's known here |
+| --- | --- | --- |
+| `games_played`, `games_completed`, `games_won` | (0-2) | as Halo 2's |
+| `rounds_completed` | (4) | each round's end, for every player in the game; the game's end is its last round's |
+| `rounds_won` | (5) | the round's winners: a team game's side with the most points that round, else the player with the most; nobody on a tie |
+| `in_round_score`, `in_game_total_score` | (6, 7) | the last round's points; the game's |
+| `kills`, `assists`, `deaths`, `betrayals`, `suicides`, `most_kills_in_a_row`, `seconds_alive` | (8-14) | as Halo 2's |
+| `ctf_flag_scores`, `ctf_flag_grabs`, `ctf_flag_returns` | (15, 16, 18) | CTF's statistics |
+| `ctf_flag_carrier_kills` | (17) | a kill of a player holding a flag |
+| `assault_bomb_arms`, `assault_bomb_grabs`, `assault_bomb_detonations` | (19, 20, 22) | Assault's bomb planted, picked up, gone off; sent once Halo 3 levels play Assault (today this engine plays Halo 3's Assault as CTF, so its game sends CTF's keys) |
+| `oddball_time_with_ball` | (23) | Oddball's statistic |
+| `oddball_kills_as_carrier`, `oddball_ball_carrier_kills` | (25, 26) | a kill made carrying the ball; a kill of its carrier |
+| `king_time_on_hill` | (29) | the seconds on the hill; the original keeps them in its slot 29, "king-unused" |
+| `king_total_control_time` | (30) | the seconds on a hill no other side is on; the original keeps them in its slot 30 |
+| `king_kills_on_hill`, `king_kills_from_hill` | (28, 27) | as Halo 2's: the original's slots 28 and 27 hold these kills, not times |
+| `vip_takedowns`, `vip_kills_as_vip` | (34, 35) | a kill of the other team's VIP; any kill made as the VIP |
+| `vip_guard_time`, `vip_time_as_vip` | (36, 37) | the seconds near a teammate's living VIP (a stand-in radius of 5 world units: the variant's influence radius is not read); the seconds alive as the VIP |
+| `vip_lives_as_vip` | (38) | a body spawned as the VIP |
+| `juggernaut_kills`, `juggernaut_kills_as_juggernaut` | (39, 40) | as Halo 2's |
+| `juggernaut_total_control_time` | (41) | the seconds as the juggernaut |
+| `territories_owned` | (44) | the territories the player's side holds at the end (the original keeps it for teams only) |
+| `territories_captures`, `territories_ousts`, `territories_time_in_territory` | (45-47) | a territory taken; a kill of a player inside a territory the killer's side holds; the seconds inside a territory |
+| `infection_zombie_kills`, `infection_infections`, `infection_time_as_human` | (48-50) | a human's kill of a zombie; a zombie's kill of a human; the seconds a human while a round's sides are set |
+
+These are not sent:
+
+- **Never written by the original:** `games_tied` (3; the Halo 2 key is
+  still sent), and the unused slots (24, 31-33, 42-43).
+- **Not in this engine's Assault:** `assault_bomb_disarms` (21): it has no
+  disarming. On Halo 3's Assault the CTF keys are not sent, and on Halo 3's
+  Territories King's `king_time_on_hill` is not.
+
+#### Halo 3's medal slots
+
+Each player's `medal_slots` counts the original's 58 medal slots by their
+names (`game/game_results.cpp`, the medal table, in `snake_case` without
+its `medeal-`): `extermination`, `perfection`, `multiple_kill_2` ...
+`multiple_kill_10`, `5_kills_in_a_row` ... `30_kills_in_a_row`, and so on to
+`infection_survive`. The original counts a medal under its time message's
+number (`game/game_engine_util.cpp` `game_engine_handle_time_messages`),
+which is the number of the flavor event in the map's event lists; each
+flavor event `h3_medals.c` raises is counted under it. A kill made by the
+ball's carrier counts as Oddball's medal (`oddball_carrier_kill_player`),
+and a kill of the bomb's carrier as Assault's (`assault_player_kill_carrier`),
+not as the flag's; a kill of the ball's carrier and one made by the bomb's
+carrier count no medal, as in the original. Only slots above 0
+are sent, and the member is left out when none is.
+
+#### Halo 3's damage reporting types
+
+A Halo 3 game's `weapons[]` entry has `"damage_type"`: the
+`e_damage_reporting_type` (0-60, `objects/damage_reporting_types.h`) of the
+weapon's tag, or of the projectile's of that name, read from the player's
+map. It is left out when the tag has none.
+
+#### Halo 3's holder events
+
+Halo 3's carriers are sampled as Halo 2's holders, but at most one every
+2 seconds across all players, as the original took its carry events
+(`game/game_results.cpp` `game_results_insert_carry_event`, called by the
+CTF, Assault, Oddball and King engines): the flag's (`flag`), Assault's
+bomb's (`bomb`), the ball's and the hill's, and two the original did not
+keep, the VIP (`vip`) and the juggernaut (`juggernaut`). A flag scored is a
+`flag_score` event with the scorer's position, as the original's score
+event (`game/game_engine_ctf.cpp` `game_engine_ctf_insert_score_event`).
+
+#### Halo 3's home networks
+
+A Halo 3 player's `home` is the domain of the network that vouches for
+them (`"chupathingy.org"`): the one whose root key signed the issuer
+certificate (CISS) of the card the host checked for them at the join
+(Delta Peer's verified names, [peer.md](peer.md#verified-names);
+[federation.md](federation.md)). With their account it names them across
+networks, and a mixed game's results can go to each player's home network.
+A player with no checked card (a bot, a guest without a certificate, an
+older build, a game not played over Delta Peer) has no `home`: the host's
+word is never taken for it.
+
+#### Halo 3's positions
+
+For heatmaps, `positions` holds each living player's position every
+`network.events_positions` seconds (2; 0 for none), the rows Halo 1's events
+batch has ([stats.md](stats.md#the-batch)): `[t, slot, x, y, z]`. Each
+player's first sample comes up to a second after they are first seen
+alive, so the players' samples spread out; a dead player has none. Past
+16000 rows, every other one of each player's is dropped and the interval
+doubles, so a long game stays covered from its start to its end;
+`limits.positions_seconds` is the interval at the end and
+`limits.positions_dropped` counts the rows dropped. The member is left out
+when there is no row.
+
+The original sent no such samples. Its heatmaps came from the events it
+kept in its game result (`game/game_results.cpp`): kills with the killer's
+and the victim's positions (`game_results_insert_kill_event`), and an
+objective carrier's position with its carry type, CTF, Assault, Oddball or
+King, at most one every 2 seconds across all players
+(`game_results_insert_carry_event`). This document sends those as its kill
+and holder events.

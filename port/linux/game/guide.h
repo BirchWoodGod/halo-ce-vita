@@ -126,9 +126,19 @@ boolean guide_match_joining(void);
 them: "lockout", "slayer"), and whether it was joined: TRUE while a game
 is found */
 boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined);
+/* the game found starts with the battle rifle (Halo 2, Halo 3: the match's "loadout") */
+boolean guide_match_battle_rifles(void);
 /* a playlist's size: teams (0 free for all), the fewest and most
 players, the largest party it takes; FALSE past the last */
 boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party);
+/* (Halo 2's hopper rules) a playlist's level for this copy's player (1 to
+50 as shown, 0 none yet), the access level it needs (0 to 7) and whether
+it is listed to everyone anyway; FALSE past the last */
+boolean guide_match_playlist_levels(short index, int *level, int *required_level, boolean *always_listed);
+/* whether this profile is busy on another of its machines (searching, in a
+match or a party there: the site's seat for one profile on two machines),
+so this one can't search until it's done */
+boolean guide_match_elsewhere(void);
 /* the search under way: its playlist's ID, its seconds, the players
 searching, whether a server is being looked for; FALSE when none is on
 (no game found last time: no_game TRUE) */

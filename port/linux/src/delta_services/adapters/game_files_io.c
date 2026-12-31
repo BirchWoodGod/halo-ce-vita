@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../browser_http.h"
 #include "../../http_url_rules.h"
 #include "../../network_gate.h"
+#include "../../browser.h"
 #include "titles.h"
 #include "network_service.h"
 
@@ -61,6 +62,12 @@ static int live_get(const char *url, char *response, int size, int *length, char
 	makes it short of its size, so refused) */
 	*length = status ? (int)strlen(response) : 0;
 	return status;
+}
+
+/* (network.game_files_test: a tester's copy asks for the test set first) */
+static const char *live_channel(void)
+{
+	return config_boolean("network.game_files_test") ? GAME_FILES_TEST_CHANNEL : "";
 }
 
 static int cache_path(char *path, size_t size, const char *title, const char *language, const char *name)
@@ -141,6 +148,8 @@ void delta_adapter_game_files_poll(void)
 		io.note = live_log;
 		io.now = live_now;
 		io.keys = game_files_delta_keys();
+		io.channel = live_channel;
+		io.get_granted = browser_granted_get;
 	}
 	delta_config_files_poll(&io);
 }

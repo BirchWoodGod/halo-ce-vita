@@ -1693,7 +1693,7 @@ static void modes_find(void)
 			continue;
 		root_path(name, path, sizeof(path));
 		/* (SPV3: its menus are its ui.yelo, a Custom Edition map read
-		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
+		with OpenSauce's larger tag window, port/common/modes/spv3/game/spv3_mode.c; only
 		with the player's own install here, never a download) */
 		if (!SDL_strcasecmp(suffix, "spv3"))
 		{
@@ -7550,14 +7550,44 @@ static void mode_question(void)
 		launcher.modes[launcher.mode].name);
 }
 
+/* an unwatched run's --mode (a test's, platform_run_is_unwatched): played
+as a watched run plays it, with no setup screen; one that isn't here, or
+that needs the game started again, said in the log and left (#4602) */
+static void mode_for_unwatched_run(void)
+{
+	int setup, play_now, joining, index;
+	char mode[64];
+
+	command_line(&setup, &play_now, mode, sizeof(mode), &joining);
+	if (!mode[0])
+		return;
+	set_root(platform_data_root());
+	modes_find();
+	index = mode_find(mode);
+	if (index < 0 || !launcher.modes[index].installed)
+	{
+		platform_log("launcher: --mode %s: no such mode here; playing the default (an unwatched run)", mode);
+		return;
+	}
+	mode_apply(index, 1);
+	if (mode_restart_needed)
+		platform_log("launcher: --mode %s needs the game started again, which an unwatched run doesn't do; "
+			"use HALO_PACK_MENUS=%s", mode, launcher.modes[index].id);
+}
+
 void launcher_at_start(void)
 {
 	int setup, play_now, joining, open = 0, question = 0;
 	char mode[64], picked_why[512] = "";
 	const char *because = "";
 
-	if (launcher.shown || platform_run_is_unwatched() || !drawable(0))
+	if (launcher.shown || !drawable(0))
 		return;
+	if (platform_run_is_unwatched())
+	{
+		mode_for_unwatched_run();
+		return;
+	}
 	command_line(&setup, &play_now, mode, sizeof(mode), &joining);
 	set_root(platform_data_root());
 #ifdef HALO_HALO2

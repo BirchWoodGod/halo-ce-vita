@@ -3,7 +3,8 @@ H3_SPEC_WEAPONS.C
 
 port: Halo 3's player weapon and damage rules, as measured on the original
 game and read from its weapon and character data (one function a rule),
-written clean-room.
+written clean-room; the aim assist's magnetism that waits for the zoom is
+from Aaron Summers' Halo 3 decomp (f0728e3), cited where it is.
 On a Halo 3 level only (h3_spec_rules:
 HALO_H3_SPEC_RULES=0 turns every rule here off too); each rule group has
 its own switch, HALO_H3_SPEC_<GROUP>=0 off / =1 on, its default below.
@@ -57,6 +58,7 @@ and after, in points) logged - for probing these rules.
 #include "units/bipeds.h"
 #include "h3_spec_rules.h"
 #include "game/aim_assist.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -533,6 +535,20 @@ static boolean sw_laser_effect(long definition_index)
 	return name && !strncmp(name, "h2\\weapons\\h3_spartan_laser", strlen("h2\\weapons\\h3_spartan_laser")) && strstr(name, "detonation");
 }
 
+/* the object a Halo 3 laser's beam struck, and the update (NONE none):
+projectiles.c's line test, as the beam meets it */
+static long sw_laser_struck = NONE, sw_laser_struck_tick = NONE;
+
+void h3_spec_projectile_struck(long projectile_definition_index, long object_index)
+{
+	char const *name = projectile_definition_index != NONE ? tag_get_name(projectile_definition_index) : NULL;
+
+	if (!h3_spec_rules() || !name || strncmp(name, "h2\\weapons\\h3_spartan_laser", strlen("h2\\weapons\\h3_spartan_laser")))
+		return;
+	sw_laser_struck = object_index;
+	sw_laser_struck_tick = (long)game_time_get();
+}
+
 /* (damage.c area damage, an object in the area, before its damage: scale > 0)
 the multiplier on the effect's damage (1 none) */
 real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
@@ -557,8 +573,14 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 	target (55.4 an update). So a biped near the end takes the engine's own area damage (multiplier 1), one within
 	0.1 wu of it (scale 0.83 and more) the beam's 114; a vehicle the beam reaches is its target (measured).
 	An earlier fix that spared the shooter is withdrawn: the original game hurts him) */
-	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f)
+	/* (and the object the beam itself struck this update - Halo 3 passes the
+	struck object to its area damage: it is the beam's target wherever on it
+	the beam met it, as the beam's radius reaches its side) */
+	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f &&
+		!(object_index == sw_laser_struck && sw_laser_struck_tick == (long)game_time_get()))
+	{
 		multiplier = 1.0f;
+	}
 	/* (the next two updates: the same object, the same damage) */
 	for (k = 0; k < SW_LASER_MAXIMUM; k++)
 	{
@@ -856,8 +878,7 @@ static struct
 	real full, lower;   /* wu: full damage to `full`, the lower bound from `lower` */
 } const sw_falloff[] =
 {
-	/* (the data's 2..4 by the
-	distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
+	/* (the data's 2..4 by the distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
 	measured pellets, by the distance from the eye to the dummy: 2 wu 7.27
 	(13 pellets), 3 wu 5.48-5.55, 4 wu 3.6-3.9 (
 	scale 0.09-0.13), 5 wu 3.0 (the lower bound) - one straight line,
@@ -897,6 +918,25 @@ real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocit
 	sw_impact.speed = speed;
 	sw_impact.update_speed = MAX(speed, magnitude3d(&projectile->object.translational_velocity));
 	return sw_impact.update_speed;
+}
+
+/* (projectiles.c projectile_collision, a test's: HALO_H3_IMPACT_LOG=1) each hit a round makes in Halo 3 mode - the round,
+what it hit (the collision's kind), the surface's material type, the response taken (its potential one or not), the
+effect it plays (none under the impact speed's floor), where it hit */
+void h3_spec_impact_log(long projectile_index, short collision_type, short material_type, short response, boolean potential,
+	long effect_index, real impact_velocity, real_point3d const *point)
+{
+	extern boolean halo3_mode_active(void);
+	static int on = -1;
+	struct object_datum *projectile;
+
+	if (on < 0)
+		on = getenv("HALO_H3_IMPACT_LOG") && atoi(getenv("HALO_H3_IMPACT_LOG")) ? 1 : 0;
+	if (!on || !halo3_mode_active() || !(projectile = object_try_and_get(projectile_index)))
+		return;
+	platform_log("h3 impact: %s hit kind %d material %d: response %d%s, effect %s, speed %.3f at %.2f %.2f %.2f",
+		tag_get_name(projectile->definition_index), (int)collision_type, (int)material_type, (int)response, potential ? " (potential)" : "",
+		effect_index != NONE ? tag_get_name(effect_index) : "none", impact_velocity, point->x, point->y, point->z);
 }
 
 /* (projectiles.c projectile_collision) whether a round a bounce left under its minimum speed flies on all the same. Halo 3
@@ -942,7 +982,11 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	char const *name;
 	real flown, s;
 	long i;
+	void h3_hitreg_note_impact(long projectile_index, real_point3d const *point);
 
+	/* (each impact's projectile, for the host's part of hit registration:
+	h3_hitreg.c) */
+	h3_hitreg_note_impact(projectile_index, point);
 	if (!(sw_on(_sw_falloff) || sw_on(_sw_pellets)) || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
 		return scale;
 	/* (the weapon that fired it: its owner's weapon in hand is not known
@@ -959,13 +1003,13 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	}
 	/* (measured: every other Halo 3 round full - this engine scales an impact by
 	the projectile's speed between its initial and final velocity, which took
-	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
+	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu. The
+	flamethrower's stream too: it slows from 12 to 2 wu/s within 2 units, so the
+	engine's scale left its 7 points at 0.8 a hit from there on. Halo 3 scales
+	an impact by the distance flown where the projectile's flag asks it - the
+	shotgun's and the Mauler's - and by nothing else) */
 	if (i == 2)
-	{
-		if (!sw_on(_sw_falloff))
-			return scale;
-		return strstr(name, "h3_flamethrower") ? scale : 1.0f;   /* (the flamethrower: not measured - the engine's) */
-	}
+		return sw_on(_sw_falloff) ? 1.0f : scale;
 	/* (PELLETS without FALLOFF did
 	15 pellets of 10 at any range - the shotgun's falloff goes with its
 	pellets; the mauler's with FALLOFF alone) */
@@ -1008,12 +1052,17 @@ static struct
 	{
 		char name[48];
 		real autoaim_start, magnetism_start;
+		unsigned long secondary_flags;
 	} weapons[SW_AIM_WEAPONS];
 	/* (the weapon whose parameters aim_assist.c last took: those parameters, and its distances scaled as they are) */
 	boolean current;
 	struct aim_assist_parameters parameters;
 	real autoaim_start, magnetism_start;
+	/* (that weapon magnetizes only zoomed and is not zoomed: no magnetism) */
+	boolean no_magnetism;
 } sw_aim;
+/* (the make's: each weapon's falloff, noted as it is made - a kept level brings them back, h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(sw_aim, count, weapons);
 
 static boolean sw_aim_on(void)
 {
@@ -1028,7 +1077,7 @@ static boolean sw_aim_on(void)
 	return on && h3_spec_rules();
 }
 
-void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start)
+void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start, unsigned long secondary_flags)
 {
 	long i;
 
@@ -1043,6 +1092,7 @@ void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real ma
 	snprintf(sw_aim.weapons[i].name, sizeof(sw_aim.weapons[i].name), "%s", made_name);
 	sw_aim.weapons[i].autoaim_start = autoaim_start;
 	sw_aim.weapons[i].magnetism_start = magnetism_start;
+	sw_aim.weapons[i].secondary_flags = secondary_flags;
 }
 
 void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct aim_assist_parameters const *parameters)
@@ -1052,15 +1102,20 @@ void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct
 	long i;
 
 	sw_aim.current = FALSE;
+	sw_aim.no_magnetism = FALSE;
 	if (!sw_aim_on() || !name || !parameters)
 		return;
+	sw_aim.parameters = *parameters;
 	last = last ? last + 1 : name;
 	for (i = 0; i < sw_aim.count && strcmp(sw_aim.weapons[i].name, last); i++)
 		;
 	if (i >= sw_aim.count)
 		return;
+	/* (Halo 3's unit_get_aim_assist_parameters, tu/blamlibxbox/aim_assist.cpp, Aaron Summers' Halo 3 decomp at f0728e3:
+	a weapon whose secondary flags' bit 0, "magnetizes only when zoomed", is set has no magnetism unzoomed) */
+	if (magnification <= 1.0f && (sw_aim.weapons[i].secondary_flags & 1))
+		sw_aim.no_magnetism = TRUE;
 	sw_aim.current = TRUE;
-	sw_aim.parameters = *parameters;
 	/* (a zoom's magnification stretches the distances, as the engine's own) */
 	sw_aim.autoaim_start = sw_aim.weapons[i].autoaim_start * magnification;
 	sw_aim.magnetism_start = sw_aim.weapons[i].magnetism_start * magnification;
@@ -1089,16 +1144,20 @@ static real sw_aim_by_angle(real angle, real maximum)
 void h3_spec_aim_levels(struct aim_assist_parameters const *parameters, real distance, real angle, real *autoaim_level, real *magnetism_level)
 {
 	/* (the parameters those of the weapon last told of: no other's) */
-	if (!sw_aim.current || !parameters || !sw_aim_on() || parameters->autoaim_angle != sw_aim.parameters.autoaim_angle ||
+	if (!parameters || !sw_aim_on() || parameters->autoaim_angle != sw_aim.parameters.autoaim_angle ||
 		parameters->autoaim_distance != sw_aim.parameters.autoaim_distance || parameters->magnetism_angle != sw_aim.parameters.magnetism_angle ||
 		parameters->magnetism_distance != sw_aim.parameters.magnetism_distance)
 	{
 		return;
 	}
+	if (sw_aim.no_magnetism)
+		*magnetism_level = 0.0f;
+	if (!sw_aim.current)
+		return;
 	if (sw_aim.autoaim_start > 0.0f && sw_aim.autoaim_start <= parameters->autoaim_distance)
 		*autoaim_level = sw_aim_by_distance(distance, sw_aim.autoaim_start, parameters->autoaim_distance) *
 			sw_aim_by_angle(angle, parameters->autoaim_angle);
-	if (sw_aim.magnetism_start > 0.0f && sw_aim.magnetism_start <= parameters->magnetism_distance)
+	if (!sw_aim.no_magnetism && sw_aim.magnetism_start > 0.0f && sw_aim.magnetism_start <= parameters->magnetism_distance)
 		*magnetism_level = sw_aim_by_distance(distance, sw_aim.magnetism_start, parameters->magnetism_distance) *
 			sw_aim_by_angle(angle, parameters->magnetism_angle);
 }

@@ -74,6 +74,8 @@ DRAWING = (
     "h3fx",                     # the effects' make: sheets, cache, the make's build (h3_effects.inc)
     "h3fx_emitter_refused",
     "h3o8_props",               # the props' colours (h3_obj8.inc)
+    "dominants",                # the objects' light as last drawn, cleared by the make (h3_object_light.c)
+    "dominant_first_person",
     "h3w_bitmaps",              # (h3_weapons.c: the HUD's)
     "native",                   # the bitmaps read as drawn (h3_level.c)
     "object_lightprobe",        # (a kept load lets it go: h3_level.c)
@@ -176,6 +178,10 @@ def run_server(args, work, name, keep):
     command = [str(Path(args.server).resolve())]
     if sys.platform.startswith("linux") and shutil.which("unshare") and not args.no_namespace:
         command = ["unshare", "-rn", "sh", "-c", 'ip link set lo up 2>/dev/null; exec "$0"', command[0]]
+    else:
+        # (no namespace of its own, as on macOS: ports of the run's own, away from another game's - the same for the
+        # three runs, the level keep's settings counting it)
+        env["HALO_TEST_PORT_BASE"] = str(41000 + (os.getpid() % 1800) * 10)
     out = open(root / "stdout.log", "wb")
     server = subprocess.Popen(command, cwd=data, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
     wanted = 3
@@ -228,12 +234,23 @@ def load(path):
 def link_base(binary):
     """what a dump's offsets (from where the program's file is mapped) add to
     become nm's addresses: the first loaded segment's address less its file
-    offset - 0 for a position-independent program"""
+    offset - 0 for a position-independent program. A macOS program's dump
+    (h2_level_keep_audit) is at offsets from its __TEXT segment: that
+    segment's address"""
     import struct
     with open(binary, "rb") as f:
         head = f.read(64)
+        if head[:4] == b"\xcf\xfa\xed\xfe":
+            ncmds, = struct.unpack_from("<I", head, 16)
+            f.seek(32)
+            for _ in range(ncmds):
+                cmd, size = struct.unpack("<II", f.read(8))
+                body = f.read(size - 8)
+                if cmd == 0x19 and body[:16].rstrip(b"\0") == b"__TEXT":  # LC_SEGMENT_64
+                    return struct.unpack_from("<Q", body, 16)[0]
+            raise SystemExit(f"{binary}: no __TEXT segment")
         if head[:4] != b"\x7fELF" or head[4] != 2:
-            raise SystemExit(f"{binary}: not a 64-bit ELF program")
+            raise SystemExit(f"{binary}: not a 64-bit ELF or Mach-O program")
         phoff, = struct.unpack_from("<Q", head, 32)
         phentsize, phnum = struct.unpack_from("<HH", head, 54)
         f.seek(phoff)
@@ -246,15 +263,22 @@ def link_base(binary):
 
 
 def symbols(binary):
-    """the program's data and bss symbols (start, size, name), at a dump's offsets"""
+    """the program's data and bss symbols (start, size, name), at a dump's offsets.
+    (Mach-O keeps no sizes: each symbol's runs to the next one's start, and
+    its name loses the leading underscore)"""
     base = link_base(binary)
     out = subprocess.run(["nm", "-S", "--defined-only", binary], capture_output=True, text=True, check=True).stdout
     found = []
+    macho = open(binary, "rb").read(4) == b"\xcf\xfa\xed\xfe"
     for line in out.splitlines():
         parts = line.split(None, 3)
         if len(parts) == 4 and parts[2].lower() in "bdgs":
-            found.append((int(parts[0], 16) - base, int(parts[1], 16), parts[3]))
+            name = parts[3][1:] if macho and parts[3].startswith("_") else parts[3]
+            found.append((int(parts[0], 16) - base, int(parts[1], 16), name))
     found.sort()
+    if macho:
+        found = [(start, (found[k + 1][0] - start) if k + 1 < len(found) else 1, name)
+                 for k, (start, _, name) in enumerate(found)]
     return found
 
 
@@ -308,7 +332,7 @@ def main():
     args = parser.parse_args()
     if not shutil.which("nm"):
         raise SystemExit("needs nm (binutils)")
-    work = Path(args.work or tempfile.mkdtemp(prefix="level_keep_audit."))
+    work = Path(args.work or tempfile.mkdtemp(prefix="level_keep_audit.")).resolve()
     work.mkdir(parents=True, exist_ok=True)
 
     if args.compare_only:

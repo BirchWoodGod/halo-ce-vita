@@ -62,7 +62,10 @@ title with or without Delta Peer's identity) */
 #include "titles.h"
 #include "network_service.h"
 #include "halo2_files.h"
+#include "retry_backoff.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/delta_services.h"
+#include "delta_services/delta_config_files.h"
 #include "delta_services/delta_presence.h"
 #include "delta_services/adapters/delta_adapters.h"
 
@@ -94,6 +97,9 @@ enum
 	LIST_INTERVAL = 5000,
 	/* (asked again this long after a failure) */
 	RETRY_INTERVAL = 15000,
+	/* (and after a 429 that says no Retry-After, in seconds; at most) */
+	ANNOUNCE_BUSY_SECONDS = 60,
+	ANNOUNCE_BUSY_MOST = 600,
 	/* the last list's games are kept through failures this long, then
 	dropped (the games heard directly stay: browser_get_games) */
 	LIST_STALE = 90000,
@@ -226,6 +232,11 @@ static struct
 	browser_host_listing */
 	int announce_tried;
 	int announce_status;
+	/* refused for asking too often (429: the network's limit for this
+	address, which its other servers share): no announcement before this,
+	and whether the log said so since the last answer */
+	unsigned long announce_busy_until;
+	int announce_busy_said;
 
 	/* a finished game's carnage report, waiting to be sent (JSON, without
 	the invite, which is the listing's) */
@@ -305,7 +316,12 @@ static struct
 	int presence_title;
 	int presence_activity;
 	int presence_lobby;
+	/* (and whether its voice chat is on: browser_presence_voice) */
+	int presence_voice;
 	unsigned long presence_activity_said;
+	/* the members a title adds after its activity, and that title (browser_presence_detail) */
+	int presence_detail_title;
+	char presence_detail[DELTA_PRESENCE_DETAIL_SIZE];
 	struct delta_presence_schedule presence_schedule;
 
 	/* appearance sync (browser_appearance_*): the request the game asked
@@ -711,6 +727,11 @@ the site answered with its certificate, as they checked against its issuer
 (browser_identity_nameplate); kept in delta_nameplates.txt beside it */
 static unsigned char shown_nameplates[IDENTITY_NAMEPLATES_MOST][IDENTITY_NAMEPLATE_SIZE];
 static int shown_nameplate_count;
+/* (under browser_lock) the account's grants (CGRT: a title's unlocks, the
+account's roles) that came with its certificate and checked against its
+issuer (browser_identity_grant); kept in delta_grants.txt beside it */
+static unsigned char shown_grants[IDENTITY_GRANTS_MOST][IDENTITY_GRANT_SIZE];
+static int shown_grant_count;
 /* (under browser_lock) another player key was put in */
 static int identity_key_changed;
 /* the last thing debug.txt was told (an identity answer), said once */
@@ -811,6 +832,30 @@ static void identity_new_device(void)
 	identity_read = 1;
 }
 
+/* records (count of size bytes each) kept in name beside the certificate,
+their hex on one line, or the file removed for none; said as "what" (its
+plural "whats") */
+static void save_records(const char *name, const unsigned char *records, int count, int size, const char *what,
+	const char *whats)
+{
+	char path[1024], text[2 * IDENTITY_GRANTS_MOST * IDENTITY_GRANT_SIZE + 4];
+	int index;
+
+	identity_path(name, path, sizeof(path));
+	if (!count)
+	{
+		remove(path);
+		return;
+	}
+	text[0] = 0;
+	for (index = 0; index < count; index++)
+		identity_hex(records + (size_t)index * (size_t)size, size, text + strlen(text));
+	strcat(text, "\n");
+	if (!posix_browser_replace_key(path, (const unsigned char *)text, (int)strlen(text)))
+		platform_log("Delta identity: could not save the %s", whats);
+	platform_log("Delta identity: %d %s%s", count, what, count == 1 ? "" : "s");
+}
+
 /* the nameplate grants of a certificate answer's "nameplates" (their hex,
 one after another), or of delta_nameplates.txt's line: those of the shown
 certificate's account and issuer that check (their dates aside: a grant
@@ -821,7 +866,6 @@ static void take_nameplates(const char *hex, int length, int save)
 	unsigned char grants[IDENTITY_NAMEPLATES_MOST][IDENTITY_NAMEPLATE_SIZE];
 	struct identity_issuer issuer;
 	struct identity_nameplate nameplate;
-	char path[1024], text[2 * IDENTITY_NAMEPLATES_MOST * IDENTITY_NAMEPLATE_SIZE + 4];
 	int count = 0, index;
 
 	pthread_mutex_lock(&browser_lock);
@@ -842,21 +886,58 @@ static void take_nameplates(const char *hex, int length, int save)
 	memcpy(shown_nameplates, grants, sizeof(grants));
 	shown_nameplate_count = count;
 	pthread_mutex_unlock(&browser_lock);
-	if (!save)
-		return;
-	identity_path("delta_nameplates.txt", path, sizeof(path));
-	if (!count)
+	if (save)
+		save_records("delta_nameplates.txt", grants[0], count, IDENTITY_NAMEPLATE_SIZE, "nameplate grant", "nameplates");
+}
+
+/* the grants of a certificate answer's "grants" (their hex, one after
+another), or of delta_grants.txt's line: those of the shown certificate's
+account and issuer that check (their dates aside: one past its time is
+dropped by browser_identity_grant), in place of the last; none for none.
+The file written when save */
+static void take_grants(const char *hex, int length, int save)
+{
+	unsigned char grants[IDENTITY_GRANTS_MOST][IDENTITY_GRANT_SIZE];
+	struct identity_issuer issuer;
+	struct identity_grant grant;
+	int count = 0, index;
+
+	pthread_mutex_lock(&browser_lock);
+	for (index = 0; shown_valid && hex && length > 0 && index + 2 * IDENTITY_GRANT_SIZE <= length &&
+		count < IDENTITY_GRANTS_MOST; index += 2 * IDENTITY_GRANT_SIZE)
 	{
-		remove(path);
-		return;
+		if (!identity_unhex(hex + index, 2 * IDENTITY_GRANT_SIZE, grants[count], IDENTITY_GRANT_SIZE) ||
+			!identity_parse_issuer(shown_issuer, IDENTITY_ISSUER_SIZE, &issuer) ||
+			identity_check_grant(grants[count], IDENTITY_GRANT_SIZE, &issuer,
+				identity_parse_grant(grants[count], IDENTITY_GRANT_SIZE, &grant) ? grant.issued : 0, &grant) != IDENTITY_OK ||
+			memcmp(grant.account, shown_device.account, IDENTITY_ID_SIZE))
+		{
+			continue;
+		}
+		count++;
 	}
-	text[0] = 0;
-	for (index = 0; index < count; index++)
-		identity_hex(grants[index], IDENTITY_NAMEPLATE_SIZE, text + strlen(text));
-	strcat(text, "\n");
-	if (!posix_browser_replace_key(path, (const unsigned char *)text, (int)strlen(text)))
-		platform_log("Delta identity: could not save the nameplates");
-	platform_log("Delta identity: %d nameplate grant%s", count, count == 1 ? "" : "s");
+	memcpy(shown_grants, grants, sizeof(grants));
+	shown_grant_count = count;
+	pthread_mutex_unlock(&browser_lock);
+	if (save)
+		save_records("delta_grants.txt", grants[0], count, IDENTITY_GRANT_SIZE, "grant", "grants");
+}
+
+static void read_grants_file(void)
+{
+	char path[1024], line[2 * IDENTITY_GRANTS_MOST * IDENTITY_GRANT_SIZE + 4];
+	FILE *file;
+
+	identity_path("delta_grants.txt", path, sizeof(path));
+	file = fopen(path, "r");
+	if (!file)
+		return;
+	line[0] = 0;
+	if (!fgets(line, sizeof(line), file))
+		line[0] = 0;
+	fclose(file);
+	line[strcspn(line, "\r\n")] = 0;
+	take_grants(line, (int)strlen(line), 0);
 }
 
 static void read_nameplates_file(void)
@@ -974,6 +1055,7 @@ static void read_certificate_file(void)
 	{
 		memcpy(identity_copy, saved_copy, IDENTITY_ID_SIZE);
 		read_nameplates_file();
+		read_grants_file();
 		return;
 	}
 	/* (one that doesn't check is enrolled again) */
@@ -1101,6 +1183,13 @@ static void identity_certificate(int status, const char *response, int enrolling
 		int plates_length = identity_json_member(response, "nameplates", plates, (int)sizeof(plates));
 
 		take_nameplates(plates, plates_length, 1);
+	}
+	/* (and its grants, the same way: none answered is none now) */
+	{
+		static char grants[2 * IDENTITY_GRANTS_MOST * IDENTITY_GRANT_SIZE + 4];
+		int grants_length = identity_json_member(response, "grants", grants, (int)sizeof(grants));
+
+		take_grants(grants, grants_length, 1);
 	}
 	identity_say(IDENTITY_ANSWER_OK, enrolling ? "this device is enrolled" : "the device certificate is fresh");
 }
@@ -1293,6 +1382,27 @@ int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *i
 		if (found)
 		{
 			memcpy(grant, shown_nameplates[index], IDENTITY_NAMEPLATE_SIZE);
+			memcpy(issuer, shown_issuer, IDENTITY_ISSUER_SIZE);
+		}
+	}
+	pthread_mutex_unlock(&browser_lock);
+	return found;
+}
+
+int browser_identity_grant(int title, unsigned char *grant, unsigned char *issuer)
+{
+	struct identity_grant parsed;
+	time_t now = time(NULL);
+	int index, found = 0;
+
+	pthread_mutex_lock(&browser_lock);
+	for (index = 0; shown_valid && now > 0 && index < shown_grant_count && !found; index++)
+	{
+		found = identity_parse_grant(shown_grants[index], IDENTITY_GRANT_SIZE, &parsed) && parsed.title == title &&
+			(unsigned long)now < parsed.expires && !memcmp(parsed.account, shown_device.account, IDENTITY_ID_SIZE);
+		if (found)
+		{
+			memcpy(grant, shown_grants[index], IDENTITY_GRANT_SIZE);
 			memcpy(issuer, shown_issuer, IDENTITY_ISSUER_SIZE);
 		}
 	}
@@ -1519,6 +1629,40 @@ int browser_identity_revoked(const unsigned char *device_id)
 #define identity_wipe_key(data, size) memset((data), 0, (size_t)(size))
 #endif
 
+/* a GET of url with this device's token (Authorization: Delta), for what
+the network gives only to some devices (the game files' test channel): its
+HTTP status, its body in response and its length in *length. No token to
+send (none yet, no identity, not over HTTPS): 401, as the site would answer
+a device it doesn't grant. The browser thread's */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size)
+{
+	int status = 401;
+
+	if (length)
+		*length = 0;
+	if (response && size > 0)
+		response[0] = 0;
+	if (!url || !safe_for_key(url))
+		return status;
+#ifdef HALO_DELTA_IDENTITY
+	{
+		char token[IDENTITY_TOKEN_SIZE], headers[IDENTITY_TOKEN_SIZE + 64];
+
+		update_token();
+		if (identity_token(&identity, identity_clock(), token, sizeof(token)))
+		{
+			snprintf(headers, sizeof(headers), "Authorization: Delta %s\r\n", token);
+			status = posix_browser_send(url, NULL, 0, NULL, headers, response, size, error, error_size);
+			identity_wipe(token, sizeof(token));
+			identity_wipe(headers, sizeof(headers));
+			if (length)
+				*length = status && response ? (int)strlen(response) : 0;
+		}
+	}
+#endif
+	return status;
+}
+
 /* a request that takes the player key (members: the body's other JSON
 members, or ""): with this device's token (Authorization: Delta) when it
 has one. A token the site lost is asked for again and the request sent
@@ -1715,7 +1859,8 @@ static void open_profile(void)
 		memset(body, 0, sizeof(body));
 	}
 	response[strcspn(response, "\r\n")] = 0;
-	if (status != 200 || strncmp(response, "ok ", 3) || strspn(response + 3, "0123456789abcdef") != 64)
+	if (status != 200 || strncmp(response, "ok ", 3) || strspn(response + 3, "0123456789abcdef") != 64 ||
+		response[3 + 64])
 	{
 		platform_log("Game list: could not open the profile page (%s)", status ? response : error);
 		return;
@@ -2996,6 +3141,7 @@ key, architecture, build, capabilities and its game's machines by platform
 (counts only). A list from before them ignores them */
 /* (host_rules.c's: whether this host takes no new machines now) */
 int host_rules_joins_locked_now(void);
+int host_rules_delta_only_now(void);
 
 static void host_fields(char *form, int size, const struct hosted_game *game)
 {
@@ -3022,6 +3168,11 @@ static void host_fields(char *form, int size, const struct hosted_game *game)
 	/* (joins locked: sv_lock, a moderator's LOCK; the list shows it) */
 	if (host_rules_joins_locked_now())
 		form_add(form, size, "locked", "1");
+	/* (Delta machines only: a dedicated server's delta_only, which drops
+	Legacy machines; the list labels the game. Never when hosted with the
+	legacy protocol alone, where delta_only lets everyone in) */
+	if (host_rules_delta_only_now() && game->has_delta && game->delta.delta)
+		form_add(form, size, "delta_only", "1");
 	if (!game->has_delta || !game->delta.delta)
 		return;
 	text[0] = 0;
@@ -3101,6 +3252,26 @@ const char *browser_files_set(int title)
 	return NULL;
 }
 
+int browser_files_map_packs(int title)
+{
+	return title == TITLE_HALO2 && halo2_files_set() && halo2_files_map_packs();
+}
+
+/* (the sets guide.c's match_has_refresh says, from the files alone: the
+first listing's, before the Guide has looked) */
+int browser_files_match_sets(int title, char *out, int size)
+{
+	const char *set = browser_files_set(title);
+
+	if (size > 0)
+		out[0] = 0;
+	if (!set || !set[0] || size <= 0)
+		return 0;
+	snprintf(out, (size_t)size, "%s%s%s", set, browser_files_map_packs(title) ? "," HALO2_FILES_SET_MAP_PACKS : "",
+		title == TITLE_HALO3 ? "," HALO3_FILES_SET_CROSS : "");
+	return 1;
+}
+
 const char *browser_files_tag(const char *files)
 {
 	if (!files || !files[0])
@@ -3118,7 +3289,7 @@ static void announce(const char *invite, const struct hosted_game *game)
 {
 	/* (the form: a roster of BROWSER_HOSTED_ROSTER names, URL encoded) */
 	static char form[16384], roster[8192];
-	char url[512], response[256], error[256], text[128];
+	char url[512], response[256], error[256] = "", text[128];
 	int status;
 
 	server_url("/v1/announce", url, sizeof(url));
@@ -3212,8 +3383,22 @@ static void announce(const char *invite, const struct hosted_game *game)
 	browser.announce_tried = 1;
 	browser.announce_status = status;
 	pthread_mutex_unlock(&browser_lock);
+	if (status == 429)
+	{
+		long seconds = retry_backoff_after(error);
+
+		seconds = seconds <= 0 ? ANNOUNCE_BUSY_SECONDS : seconds > ANNOUNCE_BUSY_MOST ? ANNOUNCE_BUSY_MOST : seconds;
+		browser.announce_busy_until = p2p_now() + (unsigned long)seconds * 1000UL;
+		if (!browser.announce_busy_said)
+			platform_log("Game list: the list says this address asks too often (HTTP 429): the next announcement "
+				"in %ld seconds", seconds);
+		browser.announce_busy_said = 1;
+		return;
+	}
+	browser.announce_busy_until = 0;
 	if (status == 200)
 	{
+		browser.announce_busy_said = 0;
 		if (strcmp(browser.listed_invite, invite))
 			platform_log("Game list: the game is listed on %s", config_string("network.browser_url"));
 		pthread_mutex_lock(&browser_lock);
@@ -3253,6 +3438,8 @@ static void update_hosting(void)
 	/* (a new invite: the old one's listing withdrawn first) */
 	if (browser.listed_invite[0] && strcmp(browser.listed_invite, invite))
 		withdraw();
+	if (browser.announce_busy_until && (long)(p2p_now() - browser.announce_busy_until) < 0)
+		return;
 	if (!browser.listed_invite[0]
 		? elapsed(browser.announce_time, browser.announce_time ? RETRY_INTERVAL : 0)
 		: elapsed(browser.announce_time, ANNOUNCE_INTERVAL) ||
@@ -3940,7 +4127,8 @@ static void update_presence(void)
 		most one every 10 s, and once a minute - delta_presence_due -,
 		with the game's invite when it has one; the site's last word
 		waited out as below) */
-		int lobby = browser.presence_lobby, title = browser.presence_title;
+		int lobby = browser.presence_lobby, title = browser.presence_title, voice = browser.presence_voice;
+		char detail[DELTA_PRESENCE_DETAIL_SIZE];
 		int choices = (inputs.share ? 1 : 0) | (inputs.linked ? 2 : 0) | (inputs.hidden ? 4 : 0);
 
 		if (choices != browser.presence.choices)
@@ -3957,10 +4145,14 @@ static void update_presence(void)
 			pthread_mutex_unlock(&browser_lock);
 			return;
 		}
+		/* (what more the title said: Halo 3's, delta_presence_detail_fields) */
+		snprintf(detail, sizeof(detail), "%s", browser.presence_detail_title == title ? browser.presence_detail : "");
 		pthread_mutex_unlock(&browser_lock);
-		if (delta_presence_fields_lobby(fields, sizeof(fields), title, activity,
-			inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby) < 0)
+		if (delta_presence_add_voice(fields, sizeof(fields), delta_presence_fields_lobby(fields, sizeof(fields), title,
+			activity, inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby), title, voice) < 0)
 			return;
+		if (detail[0] && strlen(fields) + strlen(detail) < sizeof(fields))
+			strcat(fields, detail);
 		pthread_mutex_lock(&browser_lock);
 		if (!delta_presence_due(&browser.presence_schedule, fields, p2p_now()))
 		{
@@ -4512,12 +4704,70 @@ static struct
 	int polling;
 	unsigned long poll_time;
 	int logged_state;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1 };
+	/* the site has no seat for profiles on two machines (404): not asked
+	again this session */
+	int seat_absent;
+	/* (another title's copy, linked) this copy's level in each playlist, as
+	the ratings service last said (GET /v2/ratings/players/<account>), put
+	on the playlists each time they are kept; a site without the service
+	(404, or an answer that isn't the service's) isn't asked again this
+	session, and one that failed otherwise waits RATINGS_RETRY */
+	int level_count;
+	char level_playlists[SOCIAL_MATCH_PLAYLISTS * 2][SOCIAL_MATCH_ID_SIZE];
+	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
+	int ratings_absent;
+	unsigned long ratings_failed;
+	/* (Halo 2 and Halo 3) whether the Guide said the sets, and the sets the
+	last listing named: the first listing waits for the files to be known,
+	and a listing for other sets than these is asked again at once */
+	int has_set;
+	char listed_has[SOCIAL_MATCH_HAS_SIZE];
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, 0, { "" }, { 0 }, 0, 0, 0, "" };
+
+/* (the ratings service down or unreachable: asked again no sooner than this, ms) */
+enum { RATINGS_RETRY = 300000 };
+
+/* (under the lock) the levels heard put on a set of playlists */
+static void match_levels_apply(struct social_match *match)
+{
+	int index, k;
+
+	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		match->playlists[index].level = 0;
+		for (k = 0; k < matchmaking.level_count; k++)
+		{
+			if (!strcmp(matchmaking.level_playlists[k], match->playlists[index].id))
+				match->playlists[index].level = matchmaking.levels[k];
+		}
+	}
+}
 
 static const char *match_state_word(int state)
 {
 	return state == SOCIAL_MATCH_SEARCHING ? "searching" : state == SOCIAL_MATCH_FOUND ? "found" :
 		state == SOCIAL_MATCH_NO_GAME ? "no_game" : "idle";
+}
+
+/* (Halo 2 and Halo 3) the build stamp, h2_net_stamp.c's, after the title: the
+site matches this copy only on a server of the same stamp, which a joiner of
+another leaves as the game starts. Halo 1's asks are as they were */
+static int match_stamp_append(char *fields, int size)
+{
+#ifdef HALO_HALO2
+	unsigned int h2_net_stamp_build(void);
+	size_t used = strlen(fields);
+	int added;
+
+	if (title_current() == TITLE_HALO1)
+		return 0;
+	added = snprintf(fields + used, (size_t)size - used, ", \"stamp\": %u", h2_net_stamp_build());
+	return added < 0 || (size_t)added >= (size_t)size - used ? -1 : 0;
+#else
+	(void)fields;
+	(void)size;
+	return 0;
+#endif
 }
 
 /* a refusal's reason in the player's words */
@@ -4529,8 +4779,21 @@ static const char *match_refusal(const char *reason, int status)
 		return "Party too big";
 	if (!strcmp(reason, "needs_maps"))
 		return "Missing maps";
+	/* (Halo 2's required level: a member's access level under it) */
+	if (!strcmp(reason, "level"))
+		return "A party member can't play this playlist.";
+	/* (one profile on two machines: the other one is searching or in a
+	party; this one stays signed in) */
+	if (!strcmp(reason, "other_machine"))
+		return "You're playing on another machine.";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
+	/* (the playlist's servers run another build of the game than this copy:
+	a newer one, or an older one still being updated) */
+	if (!strcmp(reason, "update"))
+		return "Update the game to play this.";
+	if (!strcmp(reason, "updating"))
+		return "Its servers are updating. Try again soon.";
 	/* (another title's playlist, or a party member in another game) */
 	if (!strcmp(reason, "title"))
 		return "Your party is in another game.";
@@ -4546,6 +4809,10 @@ of a POST too */
 static void match_keep(const struct social_match *read)
 {
 	struct social_match kept = matchmaking.match;
+	int seat = kept.seat, seat_busy = kept.seat_busy;
+	char seat_platform[SOCIAL_SEAT_PLATFORM_SIZE];
+
+	memcpy(seat_platform, kept.seat_platform, sizeof(seat_platform));
 
 	if (read->playlist_count || !read->has_state)
 	{
@@ -4582,8 +4849,108 @@ static void match_keep(const struct social_match *read)
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
 	}
+	/* (each playlist's name in the player's language, when the title's game
+	files name it: playlists.json, delta_config_files.h) */
+	{
+		int index;
+
+		for (index = 0; index < kept.playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+		{
+			char name[SOCIAL_MATCH_NAME_SIZE];
+
+			if (delta_config_playlist_text(title_current(), kept.playlists[index].id, name, (int)sizeof(name), NULL,
+				0) == DELTA_SERVICE_OK)
+			{
+				memcpy(kept.playlists[index].name, name, sizeof(name));
+			}
+		}
+	}
+	/* (the seat is browser.c's own ask's, not /v1/match's) */
+	kept.seat = seat;
+	kept.seat_busy = seat_busy;
+	memcpy(kept.seat_platform, seat_platform, sizeof(kept.seat_platform));
+	match_levels_apply(&kept);
 	matchmaking.match = kept;
 	matchmaking.serial++;
+}
+/* (another title's copy, linked, after its playlists are listed) this
+copy's levels from the ratings service: GET /v2/ratings/players/<account>,
+the account the device certificate is for, a public read (a hidden record
+answers no levels to a read with no sign-in: none shown). Halo 1's copy
+doesn't ask: its asks stay as they were */
+static void update_match_levels(char *response, const char *title)
+{
+#ifdef HALO_DELTA_IDENTITY
+	unsigned char certificate[IDENTITY_DEVICE_MOST], issuer[IDENTITY_ISSUER_SIZE];
+	struct identity_device device;
+	char path[96], url[512], error[256];
+	char playlists[SOCIAL_MATCH_PLAYLISTS * 2][SOCIAL_MATCH_ID_SIZE];
+	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
+	int certificate_size = 0, status, count, k;
+
+	if (!browser_identity_card(NULL, certificate, &certificate_size, issuer, &device))
+		return;
+	memcpy(path, "/v2/ratings/players/", 20);
+	for (k = 0; k < IDENTITY_ID_SIZE; k++)
+		snprintf(path + 20 + 2 * k, sizeof(path) - 20 - 2 * k, "%02x", device.account[k]);
+	server_url(path, url, sizeof(url));
+	response[0] = 0;
+	status = posix_browser_request(url, NULL, NULL, response, SOCIAL_RESPONSE, error, sizeof(error));
+	count = status == 200 ? delta_profile_parse_ratings(response, title, playlists, levels,
+		SOCIAL_MATCH_PLAYLISTS * 2) : -1;
+	pthread_mutex_lock(&browser_lock);
+	if (status == 404 || status == 501 || (status == 200 && count < 0))
+		matchmaking.ratings_absent = 1;
+	else if (count < 0)
+		matchmaking.ratings_failed = p2p_now();
+	if (count >= 0)
+	{
+		matchmaking.level_count = count;
+		memcpy(matchmaking.level_playlists, playlists, sizeof(playlists));
+		memcpy(matchmaking.levels, levels, sizeof(levels));
+		match_levels_apply(&matchmaking.match);
+		matchmaking.serial++;
+	}
+	pthread_mutex_unlock(&browser_lock);
+	if (count >= 0)
+		platform_log("Matchmaking: levels in %d playlist%s", count, count == 1 ? "" : "s");
+	else if (status == 404 || status == 501 || status == 200)
+		platform_log("Matchmaking: no ranks on this site (%d); not asked again", status);
+#else
+	(void)response;
+	(void)title;
+#endif
+}
+
+
+/* (another title's copy, linked, after its playlists are listed) which of
+the profile's machines holds its seat: POST /v1/social/seat {} reads it,
+changing nothing (docs: one machine at a time); a site without it (404)
+isn't asked again. Halo 1's copy doesn't ask: its asks stay as they were */
+static void update_match_seat(char *response)
+{
+	char error[256], platform[SOCIAL_SEAT_PLATFORM_SIZE];
+	int status, no_key, value = SOCIAL_SEAT_UNKNOWN, busy = 0;
+
+	response[0] = 0;
+	status = site_request("/v1/social/seat", "", response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	platform[0] = 0;
+	if (status != 200 || !delta_profile_parse_seat(response, &value, &busy, platform, (int)sizeof(platform)))
+		value = SOCIAL_SEAT_UNKNOWN, busy = 0;
+	pthread_mutex_lock(&browser_lock);
+	if (status == 404)
+		matchmaking.seat_absent = 1;
+	if (matchmaking.match.seat != value || matchmaking.match.seat_busy != busy ||
+		strcmp(matchmaking.match.seat_platform, platform))
+	{
+		if (value == SOCIAL_SEAT_ELSEWHERE && busy && !(matchmaking.match.seat == value && matchmaking.match.seat_busy))
+			platform_log("Matchmaking: this profile is playing on another machine");
+		matchmaking.match.seat = value;
+		matchmaking.match.seat_busy = busy;
+		snprintf(matchmaking.match.seat_platform, sizeof(matchmaking.match.seat_platform), "%s", platform);
+		matchmaking.serial++;
+	}
+	pthread_mutex_unlock(&browser_lock);
 }
 
 static void update_match(void)
@@ -4591,10 +4958,16 @@ static void update_match(void)
 	static char *response;
 	static struct social_match read;
 	char fields[384], error[256], action[12], value[SOCIAL_MATCH_ID_SIZE], name[48], reason[32], url[512];
-	char has[SOCIAL_MATCH_HAS_SIZE];
+	char has[SOCIAL_MATCH_HAS_SIZE], sets[SOCIAL_MATCH_HAS_SIZE];
 	int wanted, polling, listing, players, status, no_key, parsed, linked;
+	/* (a title's copy - Halo 2, Halo 3 - names its sets on the listing:
+	none until its files are known, which the Guide's may not be yet) */
+	int titled = delta_title_field(title_current()) != NULL;
+	int sets_known = titled ? browser_files_match_sets(title_current(), sets, sizeof(sets)) : 1;
 
 	pthread_mutex_lock(&browser_lock);
+	if (titled && !matchmaking.has_set && sets_known)
+		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", sets);
 	wanted = matchmaking.action_wanted;
 	matchmaking.action_wanted = 0;
 	snprintf(action, sizeof(action), "%s", matchmaking.action);
@@ -4607,8 +4980,10 @@ static void update_match(void)
 	site has matchmaking, so that it learns its leader searched) */
 	polling = !wanted && matchmaking.known == 1 && (matchmaking.polling ? elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL) :
 		browser.party.has && elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL_PARTY));
-	listing = !wanted && !polling && !matchmaking.absent && (!matchmaking.known || elapsed(matchmaking.listed_time,
-		matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN));
+	listing = !wanted && !polling && !matchmaking.absent && (!titled || matchmaking.has_set || sets_known) &&
+		(!matchmaking.known || elapsed(matchmaking.listed_time, matchmaking.list_wanted == 2 ? 2000 :
+			matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN) ||
+		(titled && strcmp(has, matchmaking.listed_has) && elapsed(matchmaking.listed_time, 2000)));
 	pthread_mutex_unlock(&browser_lock);
 	if (!wanted && !polling && !listing)
 		return;
@@ -4633,6 +5008,7 @@ static void update_match(void)
 		pthread_mutex_lock(&browser_lock);
 		matchmaking.listed_time = p2p_now() | 1;
 		matchmaking.list_wanted = 0;
+		snprintf(matchmaking.listed_has, sizeof(matchmaking.listed_has), "%s", has);
 		if (parsed)
 		{
 			if (matchmaking.known != 1)
@@ -4653,12 +5029,16 @@ static void update_match(void)
 			matchmaking.serial++;
 		}
 		pthread_mutex_unlock(&browser_lock);
+		if (parsed && title && linked && !matchmaking.seat_absent)
+			update_match_seat(response);
+		if (parsed && title && linked && !matchmaking.ratings_absent && elapsed(matchmaking.ratings_failed, RATINGS_RETRY))
+			update_match_levels(response, title);
 		return;
 	}
 	if (polling)
 		action[0] = value[0] = 0;
 	if (social_match_fields(fields, sizeof(fields), action, value, players, name, local_platform_name(), has) < 0 ||
-		delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
+		delta_title_append_field(fields, sizeof(fields), title_current()) < 0 || match_stamp_append(fields, sizeof(fields)) < 0)
 	{
 		pthread_mutex_lock(&browser_lock);
 		if (wanted)
@@ -4732,13 +5112,23 @@ int browser_match_get(struct social_match *match, int *serial)
 void browser_match_list(void)
 {
 	pthread_mutex_lock(&browser_lock);
-	matchmaking.list_wanted = 1;
+	if (!matchmaking.list_wanted)
+		matchmaking.list_wanted = 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_match_list_now(void)
+{
+	pthread_mutex_lock(&browser_lock);
+	matchmaking.list_wanted = 2;
 	pthread_mutex_unlock(&browser_lock);
 }
 
 void browser_match_set_has(const char *has)
 {
 	pthread_mutex_lock(&browser_lock);
+	if (has)
+		matchmaking.has_set = 1;
 	if (has && strcmp(has, matchmaking.has))
 	{
 		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", has);
@@ -6257,6 +6647,15 @@ void browser_presence_playing(int playing)
 	pthread_mutex_unlock(&browser_lock);
 }
 
+void browser_presence_detail(int title, const char *members)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	browser.presence_detail_title = title;
+	snprintf(browser.presence_detail, sizeof(browser.presence_detail), "%s", members ? members : "");
+	pthread_mutex_unlock(&browser_lock);
+}
+
 void browser_presence_activity(int title, int activity, int lobby)
 {
 	pthread_once(&browser_once, start_thread);
@@ -6265,6 +6664,14 @@ void browser_presence_activity(int title, int activity, int lobby)
 	browser.presence_activity = activity;
 	browser.presence_lobby = lobby;
 	browser.presence_activity_said = p2p_now() | 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_presence_voice(int on)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	browser.presence_voice = on != 0;
 	pthread_mutex_unlock(&browser_lock);
 }
 

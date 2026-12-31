@@ -73,14 +73,37 @@ void guide_layout_page(struct guide_rect pane, int note, int buttons, float line
 
 /* the Steam sign-in's window in the middle of area (the Guide's panel):
 its title, the QR (square: qr 0 leaves it out, for a question), one line
-under it, the status line, and its button; a question has two, side by
-side, the button (its yes) and cancel (empty with a QR). Nothing overlaps;
-all of it in the window, and the window in area */
+under it, the code's link as text (link: with the QR only), the status
+line, and its button; a question has two, side by side, the button (its
+yes) and cancel (empty with a QR). With the QR, left and right are its two
+buttons side by side where the one button is (an action and CANCEL,
+RETRY and BACK), and below one as wide as both under them (SIGN IN WITH
+PASSWORD). Nothing overlaps; all of it in the window, and the
+window in area */
 struct guide_modal_layout
 {
-	struct guide_rect window, title, qr, line, status, button, cancel;
+	struct guide_rect window, title, qr, line, link, status, button, cancel, left, right, below;
 };
 void guide_layout_modal(struct guide_rect area, int qr, struct guide_modal_layout *out);
+
+/* the Steam sign-in's form in the middle of area: its title, fields (1 or
+2, each a label over its box), a line under them, the status line and two
+buttons side by side (left the main one, right CANCEL). Nothing overlaps;
+all of it in the window, and the window in area */
+enum { GUIDE_FORM_MAXIMUM_FIELDS = 2 };
+struct guide_form_layout
+{
+	struct guide_rect window, title, labels[GUIDE_FORM_MAXIMUM_FIELDS], boxes[GUIDE_FORM_MAXIMUM_FIELDS], line, status,
+		left, right;
+	int field_count;
+};
+void guide_layout_form(struct guide_rect area, int fields, struct guide_form_layout *out);
+
+/* Steam's sign-in code, the link its QR holds ("https://s.team/q/<version>/<id>",
+digits only, which the Steam app opens): 1 when text is one, and shown
+the link without its "https://" (the text under the QR). 0 for anything
+else: nothing to open or show */
+int guide_layout_steam_link(const char *text, char *shown, int size);
 
 /* one line of text that doesn't fit, focused, read left to right (a
 marquee): elapsed milliseconds after it took the focus, it holds at its

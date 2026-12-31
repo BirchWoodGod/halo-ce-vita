@@ -330,6 +330,9 @@ enum
 	SERVER_SETTING_POSTGAME_SECONDS,
 	SERVER_SETTING_SKIP_LOBBY,
 	SERVER_SETTING_CHAT_COOLDOWN,
+	/* each pause twice the last for a player who keeps on, from the
+	cooldown again after a quiet stretch (delta_chat_strikes.h) */
+	SERVER_SETTING_CHAT_COOLDOWN_GROWS,
 	/* changing teams during a game (port/linux/game/team_change.h): 0 off, 1
 	balanced, 2 allow; and the most one team may have over the other after
 	a change, while balanced */
@@ -412,6 +415,9 @@ enum
 	message 113 tells their clients, network_distributed.c): off unless set,
 	the Classic look for everyone as on the Xbox */
 	SERVER_SETTING_ALLOW_SHIELD_LOOK,
+	/* players may have the kill feed (display.kill_feed; OpenCE's message
+	114 tells their clients, network_distributed.c): on unless set off */
+	SERVER_SETTING_KILL_FEED,
 	/* each join kept in join_history.txt, with the machine's hardware id
 	and address (server_joins.h): off unless set; and how many days a line
 	is kept */
@@ -467,6 +473,24 @@ enum
 	/* a machine with no Delta session (an OpenCE game) told how to get
 	Delta, then dropped (server_delta_only.h): off unless set */
 	SERVER_SETTING_DELTA_ONLY,
+	/* the chat votes (server_votes.h): !kick, !shuffle and !endgame each
+	off unless set; how long a vote lasts, the share that passes it, the
+	fewest players, the seconds before a player starts another, and the
+	minutes a player voted out is kept out */
+	SERVER_SETTING_VOTE_KICK,
+	SERVER_SETTING_VOTE_SHUFFLE,
+	SERVER_SETTING_VOTE_END_GAME,
+	SERVER_SETTING_VOTE_SECONDS,
+	SERVER_SETTING_VOTE_PERCENT,
+	SERVER_SETTING_VOTE_MINIMUM_PLAYERS,
+	SERVER_SETTING_VOTE_COOLDOWN,
+	SERVER_SETTING_VOTE_KICK_BAN_MINUTES,
+	/* the vote on the next game, as the carnage report shows
+	(server_votes.h): off unless set; its choices, seconds and revotes */
+	SERVER_SETTING_MAP_VOTE,
+	SERVER_SETTING_MAP_VOTE_CHOICES,
+	SERVER_SETTING_MAP_VOTE_SECONDS,
+	SERVER_SETTING_MAP_VOTE_REVOTES,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

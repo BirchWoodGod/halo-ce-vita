@@ -65,6 +65,7 @@ types only) */
 #endif
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_conduct.h"
+#include "../../../linux/host/server_votes.h"
 #include "lua_sapp.h"
 #include "../../../linux/host/server_config.h"
 #include "../../../linux/host/server_moderation.h"
@@ -175,6 +176,9 @@ struct network_game *network_game_server_get_game(struct network_game_server *se
 long distributed_player_ping(short player_index);
 void network_distributed_ban_until(long machine_index, unsigned long address, char const *names, char const *reason,
 	unsigned long until);
+void network_distributed_ban_games(long machine_index, unsigned long address, char const *names, char const *reason,
+	long games);
+long network_distributed_ban_entry_games(long index);
 boolean network_distributed_ban_entry(long index, char *when, long when_size, char *hardware_id, long hardware_id_size,
 	char *players, long players_size, char *reason, long reason_size, unsigned long *until);
 boolean network_distributed_unban(long index);
@@ -378,8 +382,9 @@ static struct server_command const server_commands[] =
 		"once, with no penalty (as changing teams does), whatever the team_change setting says.", 3, 3, TRUE,
 		command_team, HELP_GROUP_PLAYERS, "sv_team 3 blue" },
 	{ "sv_ban", "sv_ban <player> [duration] [reason]", "Drops a player and keeps their machine out (by its "
-		"hardware id and address, and the Delta accounts and device its game proved, in bans.txt), for ever or for a "
-		"while: 30m, 2h, 7d, 1d12h.", 2, 4, TRUE,
+		"hardware id and address, and the Delta accounts and device its game proved, in bans.txt), for ever, for a "
+		"while (30m, 2h, 7d, 1d12h) or for a number of games (3g: the next three; again adds to what's left).", 2, 4,
+		TRUE,
 		command_ban, HELP_GROUP_MODERATION, "sv_ban 3 2h cheating" },
 #ifdef HALO_SERVER
 	{ "sv_ban_shared", "sv_ban_shared <player> [duration] [reason]", "Bans as sv_ban does, and in the bans file this "
@@ -1630,6 +1635,7 @@ static boolean command_ban(
 	char reason[96];
 	char duration_text[32];
 	long duration = 0;
+	long games = 0;
 	unsigned long until = 0;
 	char const *hardware_id;
 #ifdef HALO_SERVER
@@ -1646,19 +1652,43 @@ static boolean command_ban(
 #endif
 
 	(void)json;
-	if (line->count >= 3 && !command_line_duration(line->words[2], &duration))
+	/* (a number of games, "3g": this server's games that start from now) */
+	if (line->count >= 3 && line->words[2][0] >= '1' && line->words[2][0] <= '9' &&
+		tolower((unsigned char)line->words[2][strlen(line->words[2]) - 1]) == 'g')
 	{
-		command_output_printf(output, "%s is not a duration: 30m, 2h, 7d, 1d12h, or forever\n", line->words[2]);
+		char *end;
+
+		games = strtol(line->words[2], &end, 10);
+		if (games < 1 || games > 1000 || end != line->words[2] + strlen(line->words[2]) - 1)
+		{
+			command_output_printf(output, "%s is not a number of games: 1g to 1000g\n", line->words[2]);
+			return FALSE;
+		}
+#ifdef HALO_SERVER
+		if (shared)
+		{
+			command_output_printf(output, "a ban for a number of games is this server's alone: sv_ban\n");
+			return FALSE;
+		}
+#endif
+	}
+	else if (line->count >= 3 && !command_line_duration(line->words[2], &duration))
+	{
+		command_output_printf(output, "%s is not a duration: 30m, 2h, 7d, 1d12h, 3g (games), or forever\n",
+			line->words[2]);
 		return FALSE;
 	}
 	if (!find_player(line->words[1], &player, output))
 		return FALSE;
 	machine_names(player.machine_index, names, sizeof(names));
 	note_target(names, line->count == 4 ? line->words[3] : NULL);
-	command_line_duration_text(duration, duration_text, sizeof(duration_text));
+	if (games)
+		snprintf(duration_text, sizeof(duration_text), "%ld game%s", games, games == 1 ? "" : "s");
+	else
+		command_line_duration_text(duration, duration_text, sizeof(duration_text));
 	/* (bans.txt's reason: by whom, how long, and why) */
-	snprintf(reason, sizeof(reason), "banned by %s%s%s%s%s", actor_display(), duration ? " for " : "",
-		duration ? duration_text : "", line->count == 4 ? ": " : "", line->count == 4 ? line->words[3] : "");
+	snprintf(reason, sizeof(reason), "banned by %s%s%s%s%s", actor_display(), duration || games ? " for " : "",
+		duration || games ? duration_text : "", line->count == 4 ? ": " : "", line->count == 4 ? line->words[3] : "");
 	if (duration)
 		until = (unsigned long)time(NULL) + (unsigned long)duration;
 #ifdef HALO_SERVER
@@ -1669,9 +1699,13 @@ static boolean command_ban(
 
 		if (server_ce_kick(player.machine_index, player.controller_index, &address))
 		{
-			network_distributed_ban_until(NONE, address, player.name, reason, until);
+			if (games)
+				network_distributed_ban_games(NONE, address, player.name, reason, games);
+			else
+				network_distributed_ban_until(NONE, address, player.name, reason, until);
 			platform_log("banned %s (Custom Edition, %s)", player.name, duration_text);
-			command_output_printf(output, "banned %s %s%s\n", player.name, duration ? "for " : "", duration_text);
+			command_output_printf(output, "banned %s %s%s\n", player.name, duration || games ? "for " : "",
+				duration_text);
 			if (shared)
 				shared_ban_told(server_shared_bans_ban_machine(NONE, address, player.name, reason, until, shared_id,
 					sizeof(shared_id)), shared_id, output);
@@ -1696,10 +1730,14 @@ static boolean command_ban(
 		command_output_printf(output, "%s cannot be banned: their machine has not joined\n", player.name);
 		return FALSE;
 	}
-	network_distributed_ban_until(player.machine_index, network_game_server_machine_address(player.machine_index),
-		names, reason, until);
+	if (games)
+		network_distributed_ban_games(player.machine_index, network_game_server_machine_address(player.machine_index),
+			names, reason, games);
+	else
+		network_distributed_ban_until(player.machine_index, network_game_server_machine_address(player.machine_index),
+			names, reason, until);
 	platform_log("banned %s (%s)", names, duration_text);
-	command_output_printf(output, "banned %s %s%s\n", names, duration ? "for " : "", duration_text);
+	command_output_printf(output, "banned %s %s%s\n", names, duration || games ? "for " : "", duration_text);
 	if (!hardware_id || !hardware_id[0])
 	{
 		command_output_printf(output, "(their machine told no hardware id: the ban is by its address alone)\n");
@@ -1786,12 +1824,15 @@ static boolean command_banlist(
 	{
 		char when[32], hardware_id[40], players[96], reason[96], left[32];
 		unsigned long until;
+		long games;
 
 		if (!network_distributed_ban_entry(index, when, sizeof(when), hardware_id, sizeof(hardware_id), players,
 			sizeof(players), reason, sizeof(reason), &until))
 		{
 			break;
 		}
+		/* (a ban for a number of games: those left) */
+		games = network_distributed_ban_entry_games(index);
 		if (json)
 		{
 			command_output_printf(output, "%s{\"number\": %ld, \"when\": ", index ? ", " : "", index + 1);
@@ -1805,6 +1846,8 @@ static boolean command_banlist(
 			command_output_json_string(output, players);
 			command_output_printf(output, ", \"reason\": ");
 			command_output_json_string(output, reason);
+			if (games)
+				command_output_printf(output, ", \"games_left\": %ld", games);
 			if (!until)
 				command_output_printf(output, ", \"until\": null, \"seconds_left\": null}");
 			else
@@ -1812,7 +1855,9 @@ static boolean command_banlist(
 					until > now ? until - now : 0UL);
 			continue;
 		}
-		if (!until)
+		if (games)
+			snprintf(left, sizeof(left), "%ld game%s", games, games == 1 ? "" : "s");
+		else if (!until)
 			snprintf(left, sizeof(left), "forever");
 		else if (until <= now)
 			snprintf(left, sizeof(left), "over");
@@ -3221,6 +3266,15 @@ static int server_ops_chat_check(
 		server_ops_login_line(machine_index, slot, name, code);
 		return CHAT_OP_LINE_TAKEN;
 	}
+#ifdef HALO_SERVER
+	/* (the chat votes: !kick from someone who is no OP starts a vote; an
+	OP's !kick stays their own command) */
+	if ((server_ops_slot_op(slot) == NONE || !op_chat_line(copy, line, sizeof(line))) &&
+		server_votes_chat_line(machine_index, slot, name, copy))
+	{
+		return CHAT_OP_LINE_TAKEN;
+	}
+#endif
 	if (op_chat_line(copy, line, sizeof(line)))
 	{
 		/* (the OP's own: not another player's on their machine) */
@@ -4673,6 +4727,8 @@ void server_commands_update(
 #ifdef HALO_SERVER
 	/* the combat log (server_combat.h): aim, minutes, flags' actions */
 	server_combat_update();
+	/* the chat votes (server_votes.h) */
+	server_votes_update();
 	server_gamespy_update();
 	server_ce_update();
 	server_identity_update();

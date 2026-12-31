@@ -64,7 +64,9 @@ four face buttons flat, then the PlayStation's and the Switch's four face
 buttons gem then flat, each in UI_BUTTON_A to Y's order (the Switch's by
 position, as SDL gives them: its B, A, Y and X), then the Duke's four face
 buttons as Dark Gems (port/assets/buttons_dark: the menus' button redraws
-from OpenCE, CC0) */
+from OpenCE, CC0), then chester's Xbox 360 and Xbox Slim buttons
+(port/assets/buttons_360): the 360's A, B, X, Y, Start and Back, and the
+Slim's white and black buttons, Start and Back */
 enum
 {
 	SNAPCHIPPER_ICONS = 10,
@@ -75,8 +77,15 @@ enum
 	HD_SWITCH_GEM = HD_PLAYSTATION_FLAT + 4,
 	HD_SWITCH_FLAT = HD_SWITCH_GEM + 4,
 	HD_DUKE_DARK = HD_SWITCH_FLAT + 4,
+	HD_X360 = HD_DUKE_DARK + 4,
+	HD_X360_START = HD_X360 + 4,
+	HD_X360_BACK,
+	HD_SLIM_WHITE,
+	HD_SLIM_BLACK,
+	HD_SLIM_START,
+	HD_SLIM_BACK,
 #ifdef HALO_HD_BUTTONS
-	NUMBER_OF_ICONS = HD_DUKE_DARK + 4,
+	NUMBER_OF_ICONS = HD_SLIM_BACK + 1,
 #else
 	NUMBER_OF_ICONS = SNAPCHIPPER_ICONS,
 #endif
@@ -345,6 +354,10 @@ enum
 	BUTTON_STYLE_XBOX,
 	BUTTON_STYLE_PLAYSTATION,
 	BUTTON_STYLE_SWITCH,
+	/* (chester's: the Xbox 360 controller's, and the Xbox Slim's, the
+	original Xbox's Controller S, with the 360's face buttons) */
+	BUTTON_STYLE_XBOX_360,
+	BUTTON_STYLE_XBOX_SLIM,
 };
 
 /* input.button_look's choices: DKrumpp's gems, his flat buttons, or the
@@ -365,7 +378,8 @@ static void button_settings(int *style, int *flat)
 
 	if (read_at != config_changes())
 	{
-		static const char *const names[] = { "auto", "duke", "xbox", "playstation", "switch" };
+		static const char *const names[] = { "auto", "duke", "xbox", "playstation", "switch", "xbox_360",
+			"xbox_slim" };
 		const char *value = config_string("input.button_style");
 		int index;
 
@@ -395,7 +409,9 @@ static int style_scheme(int style)
 	switch (style)
 	{
 	case BUTTON_STYLE_DUKE:
-	case BUTTON_STYLE_XBOX: return PROMPT_SCHEME_XBOX;
+	case BUTTON_STYLE_XBOX:
+	case BUTTON_STYLE_XBOX_360:
+	case BUTTON_STYLE_XBOX_SLIM: return PROMPT_SCHEME_XBOX;
 	case BUTTON_STYLE_PLAYSTATION: return PROMPT_SCHEME_PLAYSTATION;
 	case BUTTON_STYLE_SWITCH: return PROMPT_SCHEME_NINTENDO;
 	default: return device;
@@ -504,6 +520,8 @@ static int posix_font(int font)
 	case UI_FONT_MENU: return POSIX_UI_FONT_MENU;
 	case UI_FONT_MENU_SMALL: return POSIX_UI_FONT_MENU_SMALL;
 	case UI_FONT_TITLE: return POSIX_UI_FONT_TITLE;
+	case UI_FONT_ONLINE_TITLE: return POSIX_UI_FONT_ONLINE_TITLE;
+	case UI_FONT_ONLINE: return POSIX_UI_FONT_ONLINE;
 	default: return POSIX_UI_FONT_REGULAR;
 	}
 }
@@ -598,7 +616,7 @@ static int glyph_font(int font, unsigned int codepoint)
 {
 	player_fonts_check();
 	if ((font == POSIX_UI_FONT_MENU || font == POSIX_UI_FONT_MENU_SMALL || font == POSIX_UI_FONT_TITLE ||
-		font == POSIX_UI_FONT_TITLE_CYBORG) &&
+		font == POSIX_UI_FONT_TITLE_CYBORG || font == POSIX_UI_FONT_ONLINE_TITLE || font == POSIX_UI_FONT_ONLINE) &&
 		codepoint > ' ' && !posix_ui_font_has(font, codepoint))
 	{
 		return POSIX_UI_FONT_BOLD;
@@ -2068,6 +2086,27 @@ static int prompt_icon(int button, int style, int flat, int device)
 			return HD_DUKE_DARK + button;
 		return button_icon(button) >= 0 ? HD_DUKE_GEM + button_icon(button) : -1;
 	}
+	/* (chester's 360 and Slim buttons, in every look: he drew one. The
+	360's bumpers and triggers are snapchipper's LB, RB, LT and RT; the
+	Slim's white and black buttons are his, its triggers the Duke's) */
+	if (style == BUTTON_STYLE_XBOX_360 || style == BUTTON_STYLE_XBOX_SLIM)
+	{
+		int slim = style == BUTTON_STYLE_XBOX_SLIM;
+
+		if (face_button(button))
+			return HD_X360 + button;
+		if (button == UI_BUTTON_START)
+			return slim ? HD_SLIM_START : HD_X360_START;
+		if (button == UI_BUTTON_BACK)
+			return slim ? HD_SLIM_BACK : HD_X360_BACK;
+		if (slim && button == UI_BUTTON_LEFT_SHOULDER)
+			return HD_SLIM_WHITE;
+		if (slim && button == UI_BUTTON_RIGHT_SHOULDER)
+			return HD_SLIM_BLACK;
+		if (slim && (button == UI_BUTTON_LEFT_TRIGGER || button == UI_BUTTON_RIGHT_TRIGGER))
+			return HD_DUKE_GEM + button_icon(button);
+		return button_icon(button);
+	}
 	/* (a PlayStation pad's and a Switch pad's face buttons, his; their other
 	buttons stay Kenney's and the pills: he drew none) */
 	if (device == PROMPT_SCHEME_PLAYSTATION && face_button(button))
@@ -2143,7 +2182,19 @@ float ui_overlay_button_width(int button, float size)
 	return button_width_look(confirm_button(button), size, -1);
 }
 
-static float button_look(int button, float size, float x, float y, unsigned int color, int flat_override)
+/* (fade's, its red, green and blue times a tint's: 0xRRGGBB, 0xFFFFFF for
+none) */
+static unsigned int fade_tinted(unsigned int color, float share, unsigned int tint)
+{
+	unsigned int red = ((color >> 24) & 0xFF) * ((tint >> 16) & 0xFF) / 255;
+	unsigned int green = ((color >> 16) & 0xFF) * ((tint >> 8) & 0xFF) / 255;
+	unsigned int blue = ((color >> 8) & 0xFF) * (tint & 0xFF) / 255;
+
+	return fade((red << 24) | (green << 16) | (blue << 8) | (color & 0xFF), share);
+}
+
+static float button_look(int button, float size, float x, float y, unsigned int color, int flat_override,
+	unsigned int tint)
 {
 	int style, flat, device, icon;
 	float share = (float)(color & 0xFF) / 255.0f;
@@ -2161,7 +2212,7 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 	icon = prompt_icon(button, style, flat, device);
 	if (icon >= 0)
 	{
-		draw_icon(icon, size, x, y, fade(0xFFFFFFFF, share));
+		draw_icon(icon, size, x, y, fade_tinted(0xFFFFFFFF, share, tint));
 		return icon_advance(icon, size, style, flat_override);
 	}
 	/* Kenney's glyphs: a PlayStation pad's face buttons, and every button
@@ -2169,7 +2220,7 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 	if (((device == PROMPT_SCHEME_PLAYSTATION && face_button(button)) || kenney_device(device)) &&
 		kenney_glyph(device, button))
 	{
-		return draw_kenney(device, button, size, x, y, fade(0xFFFFFFFF, share));
+		return draw_kenney(device, button, size, x, y, fade_tinted(0xFFFFFFFF, share, tint));
 	}
 	if (device != PROMPT_SCHEME_KEYBOARD && face_button(button))
 	{
@@ -2181,15 +2232,18 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 
 		/* a glossy ball: its color from lit to deep, a dark rim, a sheen on
 		its upper half, and its letter in white, leaning as the Xbox's */
-		ui_overlay_rect(x + inset, y + inset + size * 0.05f, diameter, diameter, diameter * 0.5f, fade(0x00000060, share));
-		ui_overlay_gradient(x + inset, y + inset, diameter, diameter, diameter * 0.5f, fade(top, share), fade(bottom, share));
+		ui_overlay_rect(x + inset, y + inset + size * 0.05f, diameter, diameter, diameter * 0.5f,
+			fade_tinted(0x00000060, share, tint));
+		ui_overlay_gradient(x + inset, y + inset, diameter, diameter, diameter * 0.5f, fade_tinted(top, share, tint),
+			fade_tinted(bottom, share, tint));
 		ui_overlay_gradient(x + inset + diameter * 0.16f, y + inset + diameter * 0.06f, diameter * 0.68f, diameter * 0.42f,
-			diameter * 0.21f, fade(0xFFFFFF70, share), fade(0xFFFFFF08, share));
-		ui_overlay_outline(x + inset, y + inset, diameter, diameter, diameter * 0.5f, 0.75f, fade(0x00000070, share));
+			diameter * 0.21f, fade_tinted(0xFFFFFF70, share, tint), fade_tinted(0xFFFFFF08, share, tint));
+		ui_overlay_outline(x + inset, y + inset, diameter, diameter, diameter * 0.5f, 0.75f,
+			fade_tinted(0x00000070, share, tint));
 		add_skewed_text(POSIX_UI_FONT_MENU, letter, x + size * 0.5f + 0.4f, y + (size - letter) * 0.5f + 0.9f,
-			UI_ALIGN_CENTER, fade(0x00000080, share), device == 1 ? 0.2f : 0.0f, label);
+			UI_ALIGN_CENTER, fade_tinted(0x00000080, share, tint), device == 1 ? 0.2f : 0.0f, label);
 		add_skewed_text(POSIX_UI_FONT_MENU, letter, x + size * 0.5f, y + (size - letter) * 0.5f + 0.3f, UI_ALIGN_CENTER,
-			fade(0xFFFFFFFF, share), device == 1 ? 0.2f : 0.0f, label);
+			fade_tinted(0xFFFFFFFF, share, tint), device == 1 ? 0.2f : 0.0f, label);
 		return size;
 	}
 	{
@@ -2200,20 +2254,22 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 		float label_size = pill_text_size(size);
 		int key = device == 0;
 
-		ui_overlay_rect(x, top_y + size * 0.06f, width, height, height * (key ? 0.22f : 0.45f), fade(0x00000070, share));
+		ui_overlay_rect(x, top_y + size * 0.06f, width, height, height * (key ? 0.22f : 0.45f),
+			fade_tinted(0x00000070, share, tint));
 		ui_overlay_gradient(x, top_y, width, height, height * (key ? 0.22f : 0.45f),
-			fade(key ? 0xF2F5FAFF : 0x5A606BFF, share), fade(key ? 0xA9B3C2FF : 0x16191FFF, share));
+			fade_tinted(key ? 0xF2F5FAFF : 0x5A606BFF, share, tint),
+			fade_tinted(key ? 0xA9B3C2FF : 0x16191FFF, share, tint));
 		ui_overlay_outline(x, top_y, width, height, height * (key ? 0.22f : 0.45f), 0.75f,
-			fade(key ? 0x5F6B7DFF : 0x9AA3B0A0, share));
+			fade_tinted(key ? 0x5F6B7DFF : 0x9AA3B0A0, share, tint));
 		add_text(POSIX_UI_FONT_MENU, label_size, x + width * 0.5f, top_y + (height - label_size) * 0.5f + 0.2f,
-			UI_ALIGN_CENTER, fade(key ? 0x1A2230FF : 0xFFFFFFFF, share), label);
+			UI_ALIGN_CENTER, fade_tinted(key ? 0x1A2230FF : 0xFFFFFFFF, share, tint), label);
 		return width;
 	}
 }
 
 float ui_overlay_button(int button, float size, float x, float y, unsigned int color)
 {
-	return button_look(confirm_button(button), size, x, y, color, -1);
+	return button_look(confirm_button(button), size, x, y, color, -1, 0xFFFFFF);
 }
 
 /* the prompts' button sizes (ui_overlay.h): the bars' 18 and the questions'
@@ -2240,7 +2296,7 @@ float ui_overlay_hud_button_width(int button, float size)
 
 float ui_overlay_hud_button(int button, float size, float x, float y, unsigned int color)
 {
-	return button_look(button, size, x, y, color, 1);
+	return button_look(button, size, x, y, color, 1, color >> 8);
 }
 
 int ui_overlay_keyboard(void)

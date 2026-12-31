@@ -1560,6 +1560,12 @@ boolean network_game_client_game_settings_updated(
 		{
 			char map_name[sizeof(message_packet->map.name)];
 
+#ifdef HALO_HALO2
+			/* port: a Halo 2 or Halo 3 custom map's identity after the
+			name kept for the join's check (halo2_mode_map_name_identity) */
+			if (halo2_mode_active())
+				csmemcpy(map_name, message_packet->map.name, sizeof(map_name));
+#endif
 			map_family_from_wire_name(message_packet->map.name, map_name, sizeof(map_name));
 			csmemcpy(message_packet->map.name, map_name, sizeof(map_name));
 		}

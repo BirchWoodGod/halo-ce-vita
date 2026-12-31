@@ -669,6 +669,7 @@ struct widget_instance;
 #include "networking/network_game_globals.h"
 #include "networking/network_server_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "../../port/linux/game/hud_buttons.h" /* port: the HD HUD buttons' dim */
 #ifdef HALO_CUSTOM_EDITION
 #include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
 #endif
@@ -2733,9 +2734,10 @@ void display_error_when_main_menu_loaded(
 
 #ifdef HALO_HALO2
 /* port: the error queued for the main menu, taken off it (NONE: none was):
-(Halo 3 mode's host migration, port/linux/game/halo2/h3_host_migration.c,
-which alone calls it) the game whose lost connection queued it goes on with
-another host */
+Halo 3 mode's host migration (port/linux/game/halo2/h3_host_migration.c: the
+game whose lost connection queued it goes on with another host), and a
+join left for its Workshop map (port/linux/game/halo2/h2_workshop_join.c:
+its front end's dialog says what happens instead) */
 short ui_widget_port_take_main_menu_error(
 	void)
 {
@@ -9913,6 +9915,7 @@ static boolean ui_mouse_menus_active(
 		return TRUE;
 #endif
 	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
+	HALO2({ /* port: Halo 3's own front end has the keyboard as menus (halo2_mode.c) */ boolean halo3_mode_active(void); int halo2_mode_menu_takes_keyboard(void); if (halo3_mode_active() && halo2_mode_menu_takes_keyboard()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 
@@ -10103,6 +10106,7 @@ static void ui_widgets_process_mouse(
 			ui_debug_log_keyboard_tap(pointer.click_x, pointer.click_y, hit);
 	}
 	HALO2({ /* port: Halo 2's own menus take the pointer themselves (h2_menu.c) */ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) h2_menu_pointer_take(&pointer); })
+	HALO2({ /* port: Halo 3's own menus take the pointer themselves (halo2_mode.c) */ int halo2_mode_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) halo2_mode_menu_pointer_take(&pointer); })
 #ifdef HALO_GAME_BROWSER
 	/* Online Games takes the pointer itself, as the virtual keyboard does
 	(and the clipboard invite's question, over it, and moderation's screen);
@@ -10545,6 +10549,63 @@ static struct bitmap_data *ui_widget_plain_gamepad(
 	return bitmap_group_get_bitmap_from_sequence(bitmap_group_index, 0, PLAIN_GAMEPAD_FRAME);
 }
 
+/* port: how much of a white picture under a flat fill (a dim: the pause
+menu's semi_transparent_grey, DXT3 at two thirds) still shows through it,
+drawn at alpha: by its first texel, all of them alike. 1 for a format not
+read here, or a bitmap not loaded yet */
+static real ui_widget_flat_fill_see_through(
+	struct bitmap_data const *bitmap,
+	real alpha)
+{
+	unsigned char const *texel;
+	real opacity;
+	real luminance = 0.0f;
+
+	if (!bitmap->base_address)
+		return 1.0f;
+	texel = (unsigned char const *)xbox_pointer(bitmap->base_address);
+	switch (bitmap->format)
+	{
+	case 0: /* a8: black */
+		opacity = texel[0] / 255.0f;
+		break;
+	case 2: /* ay8 */
+		opacity = texel[0] / 255.0f;
+		luminance = opacity;
+		break;
+	case 11: /* a8r8g8b8 */
+		opacity = texel[3] / 255.0f;
+		luminance = (0.299f * texel[2] + 0.587f * texel[1] + 0.114f * texel[0]) / 255.0f;
+		break;
+	case 15: /* dxt3: four bits of alpha a texel, then a dxt1 color block */
+	case 16: /* dxt5: two alphas and three bits a texel between them */
+	{
+		unsigned short color0 = (unsigned short)(texel[8] | (texel[9] << 8));
+
+		if (bitmap->format == 15)
+		{
+			opacity = (texel[0] & 0x0F) / 15.0f;
+		}
+		else
+		{
+			long alpha0 = texel[0];
+			long alpha1 = texel[1];
+			long index = texel[2] & 7;
+
+			opacity = (index == 0 ? alpha0 : index == 1 ? alpha1 :
+				alpha0 > alpha1 ? ((8 - index) * alpha0 + (index - 1) * alpha1) / 7 :
+				index == 6 ? 0 : index == 7 ? 255 : ((6 - index) * alpha0 + (index - 1) * alpha1) / 5) / 255.0f;
+		}
+		luminance = 0.299f * ((color0 >> 11) & 31) / 31.0f + 0.587f * ((color0 >> 5) & 63) / 63.0f +
+			0.114f * (color0 & 31) / 31.0f;
+		break;
+	}
+	default:
+		return 1.0f;
+	}
+	return 1.0f - PIN(alpha, 0.0f, 1.0f) * opacity * (1.0f - luminance);
+}
+
 static void widget_instance_render_recursive(
 	struct widget_instance *widget,
 	rectangle2d *clip_rect,
@@ -10646,11 +10707,13 @@ static void widget_instance_render_recursive(
 		long view_extra = narrow_view ? (screen_width - 640) * ui_widget_view_width / screen_width / 2 :
 			(screen_width - 640) / 2;
 		long design_width = narrow_view ? ui_widget_view_width - 2 * view_extra : 640;
-		boolean widen_to_screen =
+		/* (a flat fill over the whole view, on any screen: the HD HUD
+		buttons are dimmed by it too, below) */
+		boolean covers_view =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
 			bounds.x1 >= design_width && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
-			bitmap->width <= 16 &&
-			screen_width > 640;
+			bitmap->width <= 16;
+		boolean widen_to_screen = covers_view && screen_width > 640;
 
 		if (use_nifty_plasma_fx)
 		{
@@ -10707,6 +10770,14 @@ static void widget_instance_render_recursive(
 				alpha_modifier;
 		}
 		color = modulate_pixel32_by_real_alpha(0xFFFFFFFF, alpha);
+		/* port: the HD HUD buttons, drawn over the game's frame
+		(hud_buttons.c), dimmed by the view's dim as the HUD under it is */
+		if (covers_view)
+		{
+			hud_buttons_view_dimmed(
+				local_player_index_for_draw_string_and_hack_in_icons,
+				ui_widget_flat_fill_see_through(bitmap, alpha));
+		}
 		{
 			/* port: a frame of ui.map's that the menus scale (the Xbox's
 			picture of the button settings, in the profile settings' smaller

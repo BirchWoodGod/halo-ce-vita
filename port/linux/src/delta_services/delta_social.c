@@ -53,6 +53,18 @@ static struct
 } sent[SENT_KEPT];
 static unsigned long act_count;
 
+/* Appear Offline as just chosen (-1 none), and the states read since */
+enum
+{
+	APPEAR_OFFLINE_STATES = 3,
+};
+static struct
+{
+	int chosen;
+	int serial;
+	int states;
+} appear = { -1, -1, 0 };
+
 /* the state brought up to date: DELTA_SERVICE_OK, _WAITING or _OFFLINE.
 A read says the state is still wanted and nothing about where the player
 is: a friends screen says that itself, once (delta_social_screen) */
@@ -250,13 +262,22 @@ copy says it is doing - "Custom game", "Matchmaking · Invite only") */
 static void friend_line(const struct social_friend *buddy, int title, char *text, int size)
 {
 	int activity = delta_presence_activity_of(buddy->activity), lobby = delta_presence_lobby_of(buddy->lobby);
-	char line[DELTA_SOCIAL_STATUS_SIZE];
+	char line[DELTA_SOCIAL_STATUS_SIZE], more[64];
 
 	social_friend_status_in(buddy, title, text, size);
 	if (!buddy->online || activity == DELTA_ACTIVITY_NONE || (buddy->title && titles_known(buddy->title) !=
 		titles_known(title)) || (buddy->playing && buddy->game.listed))
 		return;
-	snprintf(line, sizeof(line), "%s%s", delta_presence_activity_words(activity),
+	/* (with what more their copy said, its keys' words: "Campaign, Co-op,
+	Heroic", "Custom game, Slayer"; a key not known says nothing) */
+	{
+		const char *difficulty = delta_presence_difficulty_words(buddy->difficulty);
+		const char *game_type = delta_presence_game_type_words(buddy->game_type);
+
+		snprintf(more, sizeof(more), "%s%s%s%s%s", difficulty[0] && buddy->coop ? ", Co-op" : "",
+			difficulty[0] ? ", " : "", difficulty, game_type[0] ? ", " : "", game_type);
+	}
+	snprintf(line, sizeof(line), "%s%s%s", delta_presence_activity_words(activity), more,
 		lobby == DELTA_LOBBY_INVITE ? " \xC2\xB7 Invite only" : lobby == DELTA_LOBBY_FRIENDS ? " \xC2\xB7 Friends only" :
 		lobby == DELTA_LOBBY_CLOSED ? " \xC2\xB7 Closed" : "");
 	delta_services_copy(text, size, line);
@@ -304,6 +325,9 @@ static unsigned friend_flags(const struct social_friend *buddy, int title, const
 		flags |= DELTA_FRIEND_PLAYING;
 	if (buddy->joinable)
 		flags |= DELTA_FRIEND_JOINABLE;
+	/* (Halo 2's voice flag: online, with their voice chat on) */
+	if (buddy->online && buddy->voice)
+		flags |= DELTA_FRIEND_VOICE;
 	if (found)
 		flags |= titles_known(found->title ? found->title : TITLE_HALO1) == titles_known(title) ? DELTA_FRIEND_INVITE_HERE :
 			DELTA_FRIEND_INVITE_OTHER;
@@ -441,8 +465,74 @@ int delta_social_recent(struct delta_social_recent *rows, int most)
 			"Friend request sent" : player->map[0] ? player->map : "Played with you lately");
 		out->is_friend = player->is_friend;
 		out->requested = player->requested;
+		if (delta_social_halo2_look(player->halo2_look, NULL, NULL))
+			delta_services_copy(out->halo2_look, (int)sizeof(out->halo2_look), player->halo2_look);
 	}
 	return count;
+}
+
+int delta_social_halo2_look(const char *look, int *model, int *color)
+{
+	unsigned int v[8];
+	char end;
+	int k;
+
+	if (!look || sscanf(look, "%u %u %u %u %u %u %u %u%c", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
+		&end) != 8)
+	{
+		return 0;
+	}
+	for (k = 0; k < 8; k++)
+	{
+		if (v[k] > 255)
+			return 0;
+	}
+	/* (h2_emblem.c's order: four colors, the foreground, the background,
+	the flags, the model) */
+	if (model)
+		*model = v[7] ? 1 : 0;
+	if (color)
+		*color = (int)v[0];
+	return 1;
+}
+
+int delta_social_join_recent(const char *handle, char *line, int size)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	int state = read_state(), index, found = 0, serial;
+
+	if (line && size > 0)
+		line[0] = 0;
+	if (state == DELTA_SERVICE_OFFLINE)
+	{
+		delta_services_copy(line, size, "Sign in to Delta to join your friends.");
+		return DELTA_SERVICE_OFFLINE;
+	}
+	if (state != DELTA_SERVICE_OK)
+	{
+		delta_services_copy(line, size, "Your recent players are on their way.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	for (index = 0; handle && handle[0] && index < kept.state.recent_count; index++)
+		found |= !strcmp(kept.state.recent[index].handle, handle);
+	if (!found)
+	{
+		delta_services_copy(line, size, "They aren't on your recent players.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	if (!backend->social_join || !backend->social_join_answer)
+	{
+		delta_services_copy(line, size, "Can't join right now.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	serial = backend->social_join(handle);
+	if (serial <= 0)
+	{
+		delta_services_copy(line, size, "Still sending. Try again in a moment.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	join_serial = serial;
+	return DELTA_SERVICE_WAITING;
 }
 
 int delta_social_act(int act, const char *handle, char *line, int size)
@@ -575,6 +665,45 @@ int delta_social_messages(int title)
 	if (state != DELTA_SERVICE_OK)
 		return state;
 	return kept.state.messages_unread > 0 ? kept.state.messages_unread : 0;
+}
+
+int delta_social_appear_offline(void)
+{
+	int state = read_state();
+
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	if (appear.chosen >= 0)
+	{
+		/* (each new state read counts; the choice gives way when the state
+		says it, or after a few that don't: the site said no) */
+		if (kept.serial != appear.serial)
+		{
+			appear.serial = kept.serial;
+			appear.states++;
+		}
+		if ((kept.state.appear_offline != 0) == appear.chosen || appear.states > APPEAR_OFFLINE_STATES)
+			appear.chosen = -1;
+		else
+			return appear.chosen;
+	}
+	return kept.state.appear_offline != 0;
+}
+
+int delta_social_set_appear_offline(int on)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+
+	if (!backend->profile_linked || !backend->profile_linked(handle, (int)sizeof(handle)) || !backend->privacy_set ||
+		!backend->privacy_set("appear_offline", on != 0))
+	{
+		return DELTA_SERVICE_OFFLINE;
+	}
+	appear.chosen = on != 0;
+	appear.serial = kept.serial;
+	appear.states = 0;
+	return DELTA_SERVICE_WAITING;
 }
 
 const struct social_state *delta_social_state(int *answer)

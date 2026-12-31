@@ -262,8 +262,9 @@
     {
       "bit": 8,
       "name": "vote",
-      "status": "assigned, not offered yet",
-      "ports_never_send": false
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "votes (VOTE_STATE, 48; VOTE_CHOICE, 49): the host runs a lobby ballot, a matchmaking veto or a chat vote and tells each machine its state; a client sends its players' choices. A machine without it votes by chat lines. Built in Chupathingy, not released"
     },
     {
       "bit": 9,
@@ -410,6 +411,45 @@
       "note": "the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released"
     }
   ],
+  "capabilities_2": {
+    "status": "proposal",
+    "description": "Delta Peer's second capability word (peer.md, Capability registry): the first word's 32 bits are all spoken for, so new features take bits 32 to 63 here. It rides in new trailing bytes of HELLO and WELCOME (the machine's word and the agreed one) and after ROSTER's entries (the room's word); a machine before it sends none, read as 0, and a machine that doesn't know a bit ignores it. The same rules as the first word: a bit is never reused. Every bit here is a proposal until the feature that uses it ships",
+    "bits": [
+      {
+        "bit": 32,
+        "name": "fire_events",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports"
+      },
+      {
+        "bit": 33,
+        "name": "unit_changes",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change"
+      },
+      {
+        "bit": 34,
+        "name": "bandwidth",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227)"
+      },
+      {
+        "bit": 35,
+        "name": "party_voice",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "party voice outside a game (game #4200): members of a Delta party talk to each other peer to peer, each pair straight to each other first and through the relay when it can't (PARTY_VOICE_HELLO, 50; PARTY_VOICE_FRAME, 51; PARTY_VOICE_BYE, 52; peer.md, Party voice). A machine without it uses its game's PARTY channel alone. Held: the rules are built in Chupathingy, nothing sends yet"
+      }
+    ]
+  },
+  "title_features": {
+    "status": "proposal",
+    "description": "a title's own feature field in HELLO and WELCOME (peer.md, Capability registry): 32 bits whose meaning belongs to the title the game plays (titles), so Halo 2 and Halo 3 features never spend Delta's capability bits. A machine sends its own and the host the agreed field; a machine before it sends none, read as 0. Halo 1 sends 0. No bit is assigned yet: a title's first bit is asked for like any number",
+    "rows": []
+  },
   "wires": {
     "current": "chupa-45a",
     "console_floor": "chupa-32a",
@@ -1387,6 +1427,36 @@
       "name": "SHADOWRUN_REQUEST",
       "direction": "client to host",
       "capability": "shadowrun"
+    },
+    {
+      "type": 48,
+      "name": "VOTE_STATE",
+      "direction": "host to client",
+      "capability": "vote"
+    },
+    {
+      "type": 49,
+      "name": "VOTE_CHOICE",
+      "direction": "client to host",
+      "capability": "vote"
+    },
+    {
+      "type": 50,
+      "name": "PARTY_VOICE_HELLO",
+      "direction": "either",
+      "capability": "party_voice"
+    },
+    {
+      "type": 51,
+      "name": "PARTY_VOICE_FRAME",
+      "direction": "either",
+      "capability": "party_voice"
+    },
+    {
+      "type": 52,
+      "name": "PARTY_VOICE_BYE",
+      "direction": "either",
+      "capability": "party_voice"
     }
   ],
   "map_families": [
@@ -1411,6 +1481,25 @@
       "name": "pack"
     }
   ],
+  "project_ark_map_identity": {
+    "description": "a Project Ark (Halo 2 and Halo 3) host's map identity in the game record (services.md, Content checks for Project Ark). The map version: bits 28 to 30 the files' kind, bit 31 a custom map, bits 12 to 27 16 bits of the map's digest, bits 0 to 11 12 of shared.map's; 0 from an older host. A custom map's whole identity follows its name in the record's map name, bytes 64 to 127, every number little-endian",
+    "kinds": [
+      { "value": 1, "key": "xbox", "meaning": "the Xbox's files (Halo 2)" },
+      { "value": 2, "key": "mcc", "meaning": "MCC's files" },
+      { "value": 3, "key": "xbox360", "meaning": "the Xbox 360's files (Halo 3)" }
+    ],
+    "custom_bit": "0x80000000",
+    "custom_tail": [
+      { "offset": 0, "size": 2, "name": "mark", "meaning": "\"CM\"" },
+      { "offset": 2, "size": 1, "name": "layout", "meaning": "1" },
+      { "offset": 3, "size": 1, "name": "title", "meaning": "2 (Halo 2) or 3 (Halo 3)" },
+      { "offset": 4, "size": 8, "name": "workshop_id", "meaning": "the package's Workshop item; 0 for a map with no package" },
+      { "offset": 12, "size": 6, "name": "mod_version", "meaning": "ModVersion: major, minor, patch, 2 bytes each; 0 with no package" },
+      { "offset": 18, "size": 2, "name": "zero", "meaning": "0" },
+      { "offset": 20, "size": 32, "name": "digest", "meaning": "SHA-256 of \"MCC custom map 1\", the file's size (8 bytes), every byte of the .map file and its package metadata digest: SHA-256 of \"MCC package metadata 1\", then ModInfo.json and the map's JSON sorted by lowercase path, each as its path, a zero byte, its length (4 bytes) and its bytes; all zeros with no package" },
+      { "offset": 52, "size": 12, "name": "zero", "meaning": "0" }
+    ]
+  },
   "host_rules_flags": [
     {
       "value": 1,
@@ -1436,6 +1525,11 @@
       "value": 16,
       "name": "air_turn_aim",
       "meaning": "a shot fired while turned around in mid-air goes where the player aims"
+    },
+    {
+      "value": 32,
+      "name": "delta_only",
+      "meaning": "the host takes Delta machines only: a Legacy machine is told, then dropped"
     }
   ],
   "game_modes": [

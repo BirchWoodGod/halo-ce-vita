@@ -3,8 +3,12 @@
 through port/linux/tests/title_results_test.c: JSON that parses, with every
 part the services keep (the game, its variant, teams, machines, each
 player's statistics, medals, weapons and versus, the events with where they
-were), names escaped, positions always numbers, and events past the room
-dropped and counted.
+were), names escaped, positions always numbers, events past the room
+dropped and counted, and Halo 3's own members (medal slots, a weapon's
+damage reporting type, the VIP and juggernaut holders) written only when a
+game has them, and its sampled positions (rows as the events batch's,
+thinned evenly past their room) only when it has some, and a verified
+player's home network (none for a player without a card).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -89,6 +93,71 @@ def test_events_past_room(cases):
     doc = cases["full_events"]
     assert len(doc["events"]) == 4000
     assert doc["limits"]["dropped"] == 5
+
+
+def test_own_result(cases):
+    own, full = cases["own"], cases["full"]
+    assert own["version"] == 1 and own["kind"] == "own" and own["title"] == full["title"]
+    assert own["reporter"] == {"slots": [1]}
+    assert own["game"]["map"] == full["game"]["map"] and own["game"]["ended"] == full["game"]["ended"]
+    # (the scoreboard alone, every line the host's has, nothing more)
+    keys = {"slot", "name", "team", "bot", "quit", "place", "score", "kills", "deaths", "assists", "betrayals",
+            "suicides"}
+    assert [set(player) for player in own["players"]] == [keys] * len(full["players"])
+    for mine, host in zip(own["players"], full["players"]):
+        assert {key: mine[key] for key in keys - {"slot"}} == {key: host[key] for key in keys - {"slot"}}
+    assert [{"team": t["team"], "place": t["place"], "score": t["score"]} for t in full["teams"]] == own["teams"]
+    assert not {"events", "machines", "weapons", "server", "positions"} & set(own)
+
+
+def test_halo3_members(cases):
+    doc = cases["halo3"]
+    assert doc["title"] == "halo3"
+    spartan = doc["players"][0]
+    assert spartan["medal_slots"] == {"multiple_kill_2": 1, "sniper_kill": 2}
+    sniper, other = spartan["weapons"]
+    assert sniper["weapon"] == "h3\\sniper_rifle" and sniper["damage_type"] == 14
+    # (a weapon without a damage reporting type has no member)
+    assert other["weapon"] == "globals" and "damage_type" not in other
+    assert [event["objective"] for event in doc["events"]] == ["vip", "juggernaut"]
+
+
+def test_halo3_positions(cases):
+    doc = cases["halo3"]
+    # (rows as the events batch's [t, player, x, y, z]; not a number: 0)
+    assert doc["positions"] == [[2.0, 0, 1.5, -2.25, 3.0], [4.0, 0, 1.5, 0.0, 3.0]]
+    assert doc["limits"] == {"events": 4000, "dropped": 0, "positions": 16000, "positions_seconds": 2,
+                             "positions_dropped": 0}
+
+
+def test_halo3_positions_past_room(cases):
+    doc = cases["halo3_positions"]
+    rows = doc["positions"]
+    limits = doc["limits"]
+    assert limits["positions_seconds"] == 4
+    assert len(rows) + limits["positions_dropped"] == 16002
+    assert len(rows) <= 16000
+    # (each player keeps every other sample, from the start to the end)
+    for slot in (0, 1):
+        own = [row for row in rows if row[1] == slot]
+        assert len(own) == 4001
+        assert own[0][0] == 0.0 and own[-1][0] == 16000.0
+        assert all(b[0] - a[0] == 4.0 for a, b in zip(own, own[1:]))
+
+
+def test_halo3_home(cases):
+    spartan, bot = cases["halo3"]["players"]
+    assert spartan["home"] == "chupathingy.org"
+    assert "home" not in bot
+
+
+def test_halo2_has_no_halo3_members(cases):
+    doc = cases["full"]
+    assert "positions" not in doc
+    for player in doc["players"]:
+        assert "home" not in player
+        assert "medal_slots" not in player
+        assert all("damage_type" not in weapon for weapon in player["weapons"])
 
 
 def test_registered():

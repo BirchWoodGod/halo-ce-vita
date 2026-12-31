@@ -59,6 +59,10 @@ void chat_set_op_check(int (*check)(int machine_index, int slot, char const *tex
 /* a note of this machine's own in the chat (as its refusals are): what
 came of the player's ask to change teams (team_change.c) */
 void chat_note(char const *text);
+/* (network_test.c's) a line said to everyone, as a player typed it */
+void chat_test_say(char const *text);
+/* the log's last lines, newest last, as UTF-8 (a second screen's) */
+int chat_recent_lines(char lines[][160], int maximum);
 
 /* (network_distributed.c) one of OpenCE's chat messages
 (_distributed_message_chat_up, _down or _config; delta_chat_bridge.h): its
@@ -111,6 +115,10 @@ int chat_host_announce(char const *text);
 too much too fast (0: none; 5 unless set), and the welcome each Chupathingy
 player is sent as they join (NULL or empty: none) */
 void chat_host_set_cooldown(int seconds);
+/* (the host) each chat pause twice the last for a player who keeps on, from
+the cooldown again after a quiet stretch: off unless set */
+void chat_host_set_cooldown_grows(int grows);
+int chat_host_cooldown_grows(void);
 int chat_host_cooldown(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);

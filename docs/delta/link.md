@@ -207,6 +207,9 @@ and signatures in lowercase hex):
 - **Nameplates.** A certificate answer for a device that has `play` and a
   handle may also carry `"nameplates"`: the hex of up to 4 CPLT grants
   (below), one per title, for the account the certificate names.
+- **Grants.** It may also carry `"grants"`: the hex of up to 8 CGRT
+  account grants (below), one after another (one per title, 0-7), for the
+  same account.
 
 - **Refusals:** 400 a malformed request; 401 `{"error": "nonce"}` (get a
   new nonce) or `{"error": "signature"}`; 403 with `"revoked": true`,
@@ -357,6 +360,50 @@ bytes 0 to 39):
   names the grant's account, with the issuer chained to the home network's
   root keys; anything else is the plain plate. The host tells the lobby
   each player's plate.
+
+### Account grants
+
+**CGRT, an account grant** (format 1, 112 bytes; signed by the same issuer,
+over `"chupathingy grant v1\n"` + bytes 0 to 47): what staff gave an account
+in a title, or the account's own roles.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | magic `CGRT` |
+| 4 | 1 | format, 1 |
+| 5 | 1 | title: 3 Halo 3; 0 the account's own roles |
+| 6 | 2 | reserved, 0 |
+| 8 | 4 | issued |
+| 12 | 4 | expires |
+| 16 | 8 | the issuer's key ID |
+| 24 | 16 | account |
+| 40 | 4 | unlocks |
+| 44 | 4 | roles |
+| 48 | 64 | signature |
+
+- Checked as CPLT is (the issuer's key ID and signature, issued inside the
+  issuer's validity, the clock's grace), against the issuer certificate and
+  the root keys alone, so offline and on system link too; the account must
+  be the one the player proves. It lasts no longer than the certificate.
+- **A joiner's grant, to its host** (Halo 3 mode; kind 58, direction 2,
+  [registry.md](registry.md)). In the lobby a joiner tells the host each
+  local player's Halo 3 grant with the issuer certificate it came with,
+  every 2 seconds, and an all-zero record once when a player no longer has
+  one. The host keeps it through the game and never takes the bits on the
+  joiner's word: it checks the CISS against the home network's root keys,
+  the CGRT against that issuer, both in date, title 3, and the account
+  against the player's checked card (`delta_peer_game_player_grant`). The
+  card must be bound in an internet game and of this network, as for the
+  account marks; on system link a checked card counts unbound. A grant that
+  doesn't check opens nothing, and the host puts base in place of the
+  pieces it doesn't open (`h3_armor.c`). A host without this drops
+  direction 2, and joiners' granted pieces are base there, as before.
+- Halo 3's unlock bits, never reused: `0x1` the staff chest, `0x2` Recon;
+  `0x100` to `0x8000` the pieces held for achievements (Security, Katana,
+  Mark V, ODST, Rogue, Scout, Ascetic, Commando), each opening its own
+  piece; `0x10000` to `0x80000` Hayabusa's four parts (helmet, left shoulder,
+  right shoulder, body), granted for wearing the Discord server tag. Roles
+  (title 0): `0x1` Pro.
 
 ## Devices
 

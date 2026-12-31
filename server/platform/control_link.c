@@ -65,8 +65,9 @@ void platform_log(const char *format, ...);
 
 enum
 {
-	/* a code's state asked for this often, and the code's life at most */
-	STATUS_SECONDS = 3,
+	/* a code's state asked for this often while the owner enters it (several
+	servers linked at once from one address stay under the site's limit) */
+	STATUS_SECONDS = 5,
 	/* the poll's room: an answer, and the status sent */
 	ANSWER_SIZE = 512 * 1024,
 	STATUS_SIZE = 24 * 1024,
@@ -368,6 +369,25 @@ static int request(const char *path, const char *body, char *answer, int answer_
 	return posix_browser_request(url, body, "application/json", answer, answer_size, error, error_size);
 }
 
+/* the thread's wait after a 429 (the site's limit for this address: the
+other servers there are refused too while it lasts), said once until the
+site answers again (the link thread alone) */
+static int busy_said;
+
+static int busy_wait(int status, const char *error)
+{
+	int seconds = control_link_busy_seconds(status, error);
+
+	if (seconds && !busy_said)
+		platform_log("Delta Control: the site says this address asks too often (HTTP 429): waiting %d seconds "
+			"before asking again", seconds);
+	if (seconds)
+		busy_said = 1;
+	else if (status == 200)
+		busy_said = 0;
+	return seconds;
+}
+
 /* the role cache written (the lock held): the list kept, and when the site
 last confirmed it */
 static void write_roles_cache(void)
@@ -584,7 +604,7 @@ static void run_linking(void)
 {
 	static char answer[4096];
 	char body[512];
-	char error[256];
+	char error[256] = "";
 	int status;
 	uint8_t public_key[32];
 	char public_text[65], secret_text[65];
@@ -627,9 +647,15 @@ static void run_linking(void)
 	pthread_mutex_unlock(&link_mutex);
 	/* (on the console, as sv_link said it would be: the code is good once,
 	for a few minutes, and only with the owner's account) */
-	printf("\nChupathingy Dedicated Server: to link this server to your account, open\n\n    %s/servers/link?code=%s\n\n"
-		"signed in (or sign in at %s/servers/link and enter the code %s). It is good for %d minutes.\n\n",
-		link_state.url, code, link_state.url, code, expires / 60);
+	{
+		char page[600], bare[600];
+
+		control_link_page(link_state.url, code, page, sizeof(page));
+		control_link_page(link_state.url, "", bare, sizeof(bare));
+		printf("\nChupathingy Dedicated Server: to link this server to your account, open\n\n    %s\n\n"
+			"signed in (or sign in at %s and enter the code %s). It is good for %d minutes.\n\n", page, bare, code,
+			expires / 60);
+	}
 	fflush(stdout);
 	/* (not the code itself: the log is every role's to read) */
 	platform_log("Delta Control: a link code is ready, on the console (and sv_link_status, for the owner)");
@@ -655,6 +681,12 @@ static void run_linking(void)
 		snprintf(body, sizeof(body), "{\"token\": \"%s\"}", link_state.token);
 		pthread_mutex_unlock(&link_mutex);
 		status = request("/v1/control/link/status", body, answer, sizeof(answer), error, sizeof(error));
+		{
+			int busy = busy_wait(status, error);
+
+			if (busy > STATUS_SECONDS)
+				sleep((unsigned int)(busy - STATUS_SECONDS));
+		}
 		if (status != 200 || !control_link_parse_status(answer, strlen(answer), state, sizeof(state), server_id,
 			sizeof(server_id), owner, sizeof(owner)))
 		{
@@ -737,6 +769,9 @@ static int signed_request(const char *path, const char *payload, char *opened, s
 	return status;
 }
 
+/* the last poll's 429 wait (0: none; the link thread alone) */
+static int poll_busy;
+
 /* a poll: the state and the results sent; the commands and roles taken */
 static int run_poll(void)
 {
@@ -744,7 +779,7 @@ static int run_poll(void)
 	static char extras[EXTRAS_SIZE];
 	static char opened[ANSWER_SIZE];
 	static struct control_link_poll poll;
-	char error[256];
+	char error[256] = "";
 	size_t length, base;
 	int index;
 	int status = 0;
@@ -795,6 +830,7 @@ static int run_poll(void)
 		if (status != REQUEST_TOO_BIG)
 			break;
 	}
+	poll_busy = busy_wait(status, error);
 	if (extras_sent < 0)
 	{
 		pthread_mutex_lock(&link_mutex);
@@ -991,6 +1027,9 @@ static void *link_thread(void *argument)
 			{
 				seconds = retry;
 				retry = retry * 2 > RETRY_MAXIMUM ? RETRY_MAXIMUM : retry * 2;
+				/* (refused for asking too often: as long as the site says) */
+				if (poll_busy > seconds)
+					seconds = poll_busy;
 			}
 			/* (at least every 3 seconds while commands come; the site may
 			say less often) */
@@ -1111,8 +1150,12 @@ int server_link_start(const char *server_name, const char *version, char *text, 
 	else if (link_state.state != LINK_OFF)
 	{
 		if (link_state.code[0])
-			snprintf(text, (size_t)text_size, "linking: open %s/servers/link?code=%s, signed in", link_state.url,
-				link_state.code);
+		{
+			char page[600];
+
+			control_link_page(link_state.url, link_state.code, page, sizeof(page));
+			snprintf(text, (size_t)text_size, "linking: open %s, signed in", page);
+		}
 		else
 			snprintf(text, (size_t)text_size, "linking: asking the site for a code");
 	}
@@ -1135,10 +1178,12 @@ int server_link_start(const char *server_name, const char *version, char *text, 
 		}
 		else
 		{
+			char page[600];
+
 			pthread_cond_signal(&link_wake);
-			snprintf(text, (size_t)text_size, "asking %s for a code: the link to open, %s/servers/link?code=<code>, is "
-				"printed on the server's console in a moment (sv_link_status shows it too)", link_state.url,
-				link_state.url);
+			control_link_page(link_state.url, "<code>", page, sizeof(page));
+			snprintf(text, (size_t)text_size, "asking %s for a code: the link to open, %s, is printed on the server's "
+				"console in a moment (sv_link_status shows it too)", link_state.url, page);
 			ok = 1;
 		}
 	}
@@ -1226,7 +1271,12 @@ void server_link_status(int json, int show_code, char *text, int text_size)
 			!strcmp(badge_state(), "good") ? link_state.badge_label : "", link_state.problem[0] ? "; " : "",
 			link_state.problem);
 	else if (link_state.state == LINK_WAITING && code[0])
-		snprintf(text, (size_t)text_size, "linking: open %s/servers/link?code=%s, signed in", link_state.url, code);
+	{
+		char page[600];
+
+		control_link_page(link_state.url, code, page, sizeof(page));
+		snprintf(text, (size_t)text_size, "linking: open %s, signed in", page);
+	}
 	else if (link_state.state == LINK_WAITING)
 		snprintf(text, (size_t)text_size, "linking: waiting for the owner to enter the code on the site");
 	else if (link_state.state == LINK_STARTING)
@@ -1433,6 +1483,7 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 		snprintf(match->playlist, sizeof(match->playlist), "%s", heard->playlist);
 		snprintf(match->map, sizeof(match->map), "%s", heard->map);
 		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
+		snprintf(match->loadout, sizeof(match->loadout), "%s", heard->loadout);
 		match->teams = heard->teams;
 		match->minimum_players = heard->minimum_players;
 		match->bots = heard->bots;
@@ -1452,6 +1503,16 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 			match->players[index].team = heard->players[index].team;
 			match->players[index].players = heard->players[index].players;
 			match->players[index].profile = heard->players[index].profile;
+		}
+		match->vetoes = heard->vetoes;
+		match->veto_seconds = heard->veto_seconds;
+		match->veto_percent = heard->veto_percent;
+		match->pick_count = heard->pick_count < SERVER_LINK_MATCH_PICKS ? heard->pick_count : SERVER_LINK_MATCH_PICKS;
+		for (index = 0; index < match->pick_count; index++)
+		{
+			snprintf(match->pick_maps[index], sizeof(match->pick_maps[index]), "%s", heard->pick_maps[index]);
+			snprintf(match->pick_game_types[index], sizeof(match->pick_game_types[index]), "%s",
+				heard->pick_game_types[index]);
 		}
 	}
 	snprintf(cancel, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_CANCEL ? link_state.match_cancel : "");

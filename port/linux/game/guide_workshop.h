@@ -24,10 +24,13 @@ section): up while a link waits for the scan (its QR, "Scan with the Steam
 app", Waiting, Expired, refreshing, Linked) or for UNLINK's answer. While
 it is up it takes the input: A its button with the focus (CANCEL, BACK,
 DONE; the question's UNLINK or CANCEL, the focus on CANCEL as it opens),
-B back, the d-pad's left and right the question's two buttons, a click
-beside the question's window CANCEL. Drawn last, over the prompts; its
-buttons are target kind GUIDE_WORKSHOP_TARGET_MODAL (index 0 the button,
-1 the question's CANCEL) */
+B back, the d-pad's left and right the two buttons side by side (move
+-1 and 1), up and down its rows (move -2 and 2: SIGN IN WITH PASSWORD
+under the QR, the password form's fields), a click beside the question's
+window CANCEL. Drawn last, over the prompts; its buttons are target kind
+GUIDE_WORKSHOP_TARGET_MODAL (index 0 the button, 1 the question's CANCEL;
+the QR's link 2, SIGN IN WITH PASSWORD 3; the form's fields 10 and up,
+its buttons 20 and 21) */
 boolean guide_workshop_link_modal(void);
 void guide_workshop_link_modal_press(void);
 void guide_workshop_link_modal_back(void);
@@ -89,12 +92,16 @@ enum
 };
 void guide_workshop_render(float left, float top, float right, float bottom,
 	void (*target)(float x0, float y0, float x1, float y1, short kind, short index));
+/* text as if the system's keyboard typed it, into the sign-in form's
+field (debug.delta_test's "type=": the screenshot runs; debug builds) */
+void guide_workshop_debug_type(char const *text);
 
 #if defined(HALO_MCC) && !HALO_MCC
 /* no MCC maps in this build (HALO_MCC, halo_port_features.h): the Guide's
 calls do nothing, their arguments unevaluated */
 #define guide_workshop_shown() ((boolean)0)
 #define guide_workshop_link_modal() ((boolean)0)
+#define guide_workshop_debug_type(a0) ((void)sizeof(a0), (void)0)
 #define guide_workshop_link_modal_press() ((void)0)
 #define guide_workshop_link_modal_back() ((void)0)
 #define guide_workshop_link_modal_move(a0) ((void)sizeof(a0), (void)0)

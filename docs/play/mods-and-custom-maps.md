@@ -33,13 +33,13 @@ On Android, pick the pack's `.zip` with **Import maps, SPV3, Lua** ([Your maps](
 
 ## MCC Workshop
 
-If you own Halo: The Master Chief Collection on Steam, you can get Halo CE maps from its Workshop inside the game.
+If you own Halo: The Master Chief Collection on Steam, you can get Halo CE, Halo 2 and Halo 3 maps from its Workshop inside the game. Halo 2 and Halo 3 Workshop maps play on MCC's files, show in the map menus, and download when you join a game on one.
 
 1. Open the Delta Guide and go to **WORKSHOP**.
 2. Follow the rows at the top of the list. They say what's missing.
 3. Pick an item and press **GET**. Its maps join the map lists when it's done.
 
-On a Mac or Linux, or without the Steam app, the game downloads items itself. Link your Steam account once with **STEAM ACCOUNT** in the Guide's **SETTINGS > GAME**: scan the QR code with the Steam app on your phone. The game never sees your password.
+On a Mac or Linux, or without the Steam app, the game downloads items itself. Link your Steam account once with **STEAM ACCOUNT** in the Guide's **SETTINGS > GAME**: scan the QR code with the Steam app on your phone, or use **SIGN IN WITH PASSWORD** with Steam Guard's code. The game never keeps your password.
 
 When you join a game on a Workshop map you don't have, the game asks before it downloads it.
 

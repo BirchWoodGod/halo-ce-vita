@@ -135,7 +135,7 @@ in the folder: the id on the first line and, optionally, the title on the
 second. The host sends the id and title in the map name's reserved tail
 (`mcc_workshop.c`). MCC protocol 64 versions this extension without changing
 the settings record's size; older MCC peers are refused. Xbox/CE retain
-OpenCE protocol 41. See the [wire contract](../port/linux/NETCODE.md#gulchce-crossplay-boundary).
+OpenCE protocol 41. See the [wire contract](delta/peer.md#mcc-games).
 
 The item is advisory: the level filename and content fingerprint still decide
 admission. A known local item is recognized even if its older package lacks
@@ -175,7 +175,7 @@ Only installing differs:
 - macOS, and Linux without MCC from Steam: the player's own `steamcmd`
   (`paths.steamcmd`, or the `PATH` and usual places) downloads the item with
   the sign-in it saved, into `steam/` in the data folder
-  (`paths.steam_downloads`); the game never sees a password. GET also opens
+  (`paths.steam_downloads`); on this route the game itself never sees a password; `steamcmd` does. GET also opens
   the item's page so Steam.app records the subscription, unless a
   `steam_api` library on the Mac reached the signed-in client. PLAY, UPDATE
   and REMOVE work on those downloads.
@@ -366,8 +366,9 @@ selection are not implemented; missions start normally at their beginning.
 For local packages, keep `ModInfo.json` and `CampaignInfo.json` at the package
 root and the referenced mission metadata in its original subfolders.
 The maps may remain in the Workshop `maps` folder or sit directly in the root.
-The Android importer performs this layout conversion and preserves the Workshop
-ID in `workshop_id.txt`. Metadata never redirects loading to another package,
+Android has no package importer yet (#4433): copy the package's folder into
+`assets_halo/mcc` by hand, in this layout, for example with `adb push`. To
+keep its Workshop ID, put it in `workshop_id.txt` in the package's folder. Metadata never redirects loading to another package,
 Xbox or CE. A local override never borrows metadata from its Steam counterpart.
 Missing map binaries remain in the declared order: completion stops with a
 diagnostic instead of skipping a mission. Unlisted maps remain independently
@@ -442,7 +443,7 @@ remains for checkpoint identity and engine bookkeeping; it is no longer the
 MCC network content proof. Existing save identities are unchanged by SHA-256.
 MCC peers need matching GulchCE MCC protocols. Xbox and Custom Edition retain
 their original matching/loading behavior and the OpenCE protocol baseline
-specified in [the crossplay boundary](../port/linux/NETCODE.md#gulchce-crossplay-boundary). Network
+specified in [the crossplay boundary](delta/peer.md#mcc-games). Network
 support uses OpenCE's host-authoritative engine, not official MCC clients.
 
 The shared identity integration uses the settings record's appended digest,
@@ -554,10 +555,12 @@ these generated strings is not implemented.
 PR #94 supplies an MCC-owned eligibility helper only. MCC peer downloads are
 not enabled by it. The temporary policy covers hand-placed packages and excludes
 recognized Workshop content (numeric package folders or a valid
-`workshop_id.txt`), stock content, loose maps and `_shared`. Desktop players
-continue installing Workshop content through Steam or manually; Android players
-continue using the [package importer](../port/android/README.md#importing-mcc-packages).
-Steam is not required on Android. This is a scope restriction, not a claim that
+`workshop_id.txt`), stock content, loose maps and `_shared`. Players
+install Workshop content through the game's own Steam download (the Android
+app too), through Steam, or manually; a package's folder copied into
+`assets_halo/mcc` by hand still plays (see
+[Game data](../port/android/README.md#game-data) for the app's folder).
+Steam is not required for that. This is a scope restriction, not a claim that
 Workshop maps are unsafe or that manually copied maps are safe.
 
 The helper requires host opt-in, a known SHA-256 content identity and an explicit
@@ -2533,9 +2536,11 @@ MCC-owned modules, using existing engine interfaces. No Xbox/CE implementation,
 map directory, native function table, network packet or checkpoint layout changes.
 
 - **Bot Bootcamp A10:** its syntax node 8865 assigns literal true to
-  `breadcrumbs_navpoints_enabled_override`. MCC already exposes breadcrumb
-  availability as true. This assignment and boolean reads now agree with that
-  policy; computed assignments and disables remain explicit errors.
+  `breadcrumbs_navpoints_enabled_override`. That global is map storage, false
+  until the map sets it. `breadcrumbs_nav_points_active` answers it or the
+  player's `game.mcc_nav_points` (off by default, as MCC ships it), and the
+  `breadcrumbs_activate_*` functions do nothing while it is false;
+  deactivations always run.
 - **Bot Bootcamp D40:** `characters\ai_bbcmp\aicyborg` omits the neck-to-head
   child edge. Its associated cyborg model supplies that edge with matching
   ordered names and parents.

@@ -57,8 +57,11 @@ HALO_H3_AUTO_TURRETS=0: none; HALO_H3_AUTO_TURRET_LOG=1: what they do.
 #include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
+#include "units/unit_definitions.h"
 #include "units/units.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -145,6 +148,8 @@ static struct
 	long last_tick;
 	boolean started;
 } h3at;
+/* (gathered by the level's make, h3_campaign.c: a kept level brings it back, h2_make_state.h) */
+H2_MAKE_STATE(h3at);
 
 /* ---------- private code: the level's make */
 
@@ -771,7 +776,8 @@ static void h3at_update(long index, long now)
 Halo 3's machine gun turret and plasma cannon: their gunner presses melee
 ("Press [melee] to detach turret") and carries the gun away as a weapon of
 its own - the vehicle's detached weapon, with its own rounds -, in third
-person as the missile pod. The host's alone, as a pickup is. The stand goes
+person as the missile pod, a support weapon on top of the two weapons
+(h3at_support_update). The host's alone, as a pickup is. The stand goes
 with the gun: here gun and stand are one vehicle model.
 HALO_H3_TURRET_DETACH=0: not, as before */
 static struct
@@ -788,6 +794,72 @@ static long h3at_detached_weapon(char const *vehicle_name)
 		return tag_loaded('weap', "h2\\weapons\\h3_plasma_cannon");
 	return NONE;
 }
+
+/* whether a kind of weapon is a Halo 3 support weapon (h3_weapons.c: carried on top of the two weapons, this engine's
+"doesn't count toward maximum") on a Halo 3 level. The game's objectives - the flag, the ball, Assault's bomb - are
+"doesn't count toward maximum" too, and taken by walking over them: not those */
+boolean h3_support_weapon_definition(long definition_index)
+{
+	long h2_assault_bomb_definition(void);
+	struct game_globals *globals;
+
+	if (definition_index == NONE || !h3_level_direct_loaded() ||
+		!TEST_FLAG(weapon_definition_get(definition_index)->weapon.flags, _weapon_doesnt_count_toward_maximum_bit) ||
+		definition_index == h2_assault_bomb_definition())
+	{
+		return FALSE;
+	}
+	globals = scenario_get_game_globals();
+	if (globals && globals->multiplayer_information.count > 0)
+	{
+		struct game_globals_multiplayer_information const *information =
+			TAG_BLOCK_GET_ELEMENT(&globals->multiplayer_information, 0, struct game_globals_multiplayer_information);
+
+		if (definition_index == information->flag.index || definition_index == information->ball.index)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* whether a weapon is a Halo 3 support weapon (above) */
+static boolean h3at_support_weapon(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+
+	return weapon && h3_support_weapon_definition(weapon->definition_index);
+}
+
+/* (a player holding a support weapon) Halo 3 holds it alone - it is never put away on the back -, and a switch of
+weapons drops it where he stands and brings out his weapon; HALO_H3_SUPPORT_WEAPONS=0: put away as any weapon */
+static void h3at_support_update(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	char const *setting = HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS");
+
+	if (game_connection() == _game_connection_network_client || (setting && !atoi(setting)))
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit = player->unit_index != NONE ? (struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+		short current;
+
+		if (!unit || unit->object.parent_object_index != NONE || (current = unit->unit.current_weapon_index) == NONE ||
+			unit->unit.desired_weapon_index == current || unit->unit.desired_weapon_index == NONE ||
+			!h3at_support_weapon(unit->unit.weapon_object_indices[current]))
+		{
+			continue;
+		}
+		if (h3at_log())
+			platform_log("h3 turret: player %ld switches: %s dropped", (long)(iterator.absolute_index % 16),
+				tag_get_name(object_get(unit->unit.weapon_object_indices[current])->definition_index));
+		unit_drop_current_weapon(player->unit_index, TRUE);
+	}
+}
+
+static boolean h3at_test_detach;
 
 static void h3at_detach_update(void)
 {
@@ -807,7 +879,7 @@ static void h3at_detach_update(void)
 		boolean down, pressed;
 		char const *name;
 
-		down = unit && TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit);
+		down = unit && (TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit) || h3at_test_detach);
 		pressed = down && !(h3at_detach.unit_index[p] == unit_index && h3at_detach.melee_down[p]);
 		h3at_detach.unit_index[p] = unit_index;
 		h3at_detach.melee_down[p] = down;
@@ -829,8 +901,9 @@ static void h3at_detach_update(void)
 			platform_log("h3 turret: player %ld: %s not made", p, tag_get_name(weapon_tag));
 			continue;
 		}
-		/* (both hands full: the one in hand left where he stands, as a pickup swaps it) */
-		if (unit->unit.weapon_object_indices[0] != NONE && unit->unit.weapon_object_indices[1] != NONE)
+		/* (both hands full: the one in hand left where he stands, as a pickup swaps it - but a support weapon is
+		carried on top of the two) */
+		if (unit->unit.weapon_object_indices[0] != NONE && unit->unit.weapon_object_indices[1] != NONE && !h3at_support_weapon(weapon_index))
 			unit_drop_current_weapon(unit_index, TRUE);
 		if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_starting))
 		{
@@ -844,12 +917,126 @@ static void h3at_detach_update(void)
 	}
 }
 
+/* (tests only) HALO_H3_TURRET_TEST=<s>[@<x>,<y>]: at that game second the
+first local player is seated on the mounted machine gun turret nearest him
+(or nearest that point; HALO_H3_TURRET_TEST_KIND=<name>: the nearest vehicle
+whose tag name has that in it, on its gunner's seat), and once a second
+after it the log has his look, the turret's aim and each of the turret's
+nodes' forward, as yaw and pitch from the turret's own facing, in degrees;
+HALO_H3_TURRET_TEST_DETACH=<s>: at that game second he tears it off its stand
+(as the equipment button does), and once a second after it the log has his
+look and the carried gun's barrel */
+static void h3at_turret_test(void)
+{
+	static long turret_index = NONE;
+	static long seated_tick = NONE;
+	char const *setting = getenv("HALO_H3_TURRET_TEST");
+	long now = game_time_get(), player_index, unit_index, n;
+	short seat;
+	struct unit_datum *unit, *turret;
+	struct real_matrix4x3 *nodes;
+	real_vector3d forward;
+	char text[400];
+	size_t used;
+
+	h3at_test_detach = FALSE;
+	if (!setting || (player_index = local_player_get_player_index(0)) == NONE ||
+		(unit_index = player_get(player_index)->unit_index) == NONE || !(unit = (struct unit_datum *)object_try_and_get(unit_index)))
+	{
+		return;
+	}
+	if (seated_tick != NONE && now < seated_tick)
+		seated_tick = NONE, turret_index = NONE;
+	if (seated_tick == NONE && now >= atol(setting) * TICKS_PER_SECOND)
+	{
+		struct object_iterator vehicles;
+		real nearest = 0.0f;
+		real_point3d from = unit->object.position;
+		char const *at = strchr(setting, '@');
+
+		if (at && sscanf(at + 1, "%f,%f", &from.x, &from.y) == 2)
+			from.z = 0.0f;
+		turret_index = NONE;
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while (object_iterator_next(&vehicles))
+		{
+			char const *name = tag_get_name(object_get(vehicles.index)->definition_index);
+			real_point3d place = object_get(vehicles.index)->object.position;
+			real d;
+
+			if (at)
+				place.z = 0.0f;
+			d = distance_squared3d(&from, &place);
+
+			if (name && strstr(name, getenv("HALO_H3_TURRET_TEST_KIND") ? getenv("HALO_H3_TURRET_TEST_KIND") : "machinegun_turret") &&
+				(turret_index == NONE || d < nearest))
+				turret_index = vehicles.index, nearest = d;
+		}
+		seated_tick = now;
+		/* (its gunner's seat, the first if none) */
+		seat = 0;
+		while (turret_index != NONE && seat < unit_definition_get(object_get(turret_index)->definition_index)->unit.seats.count &&
+			!unit_seat_is_gunner(turret_index, seat))
+		{
+			seat++;
+		}
+		if (turret_index == NONE || seat >= unit_definition_get(object_get(turret_index)->definition_index)->unit.seats.count)
+			seat = 0;
+		platform_log("h3 turret test: %s seat %d of the nearest %s (%ld)", turret_index != NONE &&
+			unit_enter_seat(unit_index, turret_index, seat) ? "seated on" : "not seated on", (int)seat,
+			turret_index != NONE ? tag_get_name(object_get(turret_index)->definition_index) : "turret", turret_index);
+		return;
+	}
+	if (seated_tick != NONE && getenv("HALO_H3_TURRET_TEST_DETACH") && now >= atol(getenv("HALO_H3_TURRET_TEST_DETACH")) * TICKS_PER_SECOND)
+	{
+		long weapon_index = unit->unit.current_weapon_index >= 0 ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+
+		if (unit->object.parent_object_index == turret_index && object_try_and_get(turret_index))
+		{
+			h3at_test_detach = TRUE;
+			return;
+		}
+		if (weapon_index == NONE || (now - seated_tick) % TICKS_PER_SECOND)
+			return;
+		object_get_orientation(unit_index, &forward, NULL);
+		nodes = object_get_node_matrices(weapon_index);
+		platform_log("h3 turret test: tick %ld, carrying %s: look %.1f %.1f, its barrel %.1f %.1f (from his facing)", now,
+			tag_get_name(object_get(weapon_index)->definition_index) ? tag_get_name(object_get(weapon_index)->definition_index) : "?",
+			(real)remainder(atan2(unit->unit.aiming_vector.j, unit->unit.aiming_vector.i) - atan2(forward.j, forward.i), 2.0 * M_PI) * 57.29578f,
+			(real)asin(PIN(unit->unit.aiming_vector.k, -1.0f, 1.0f)) * 57.29578f,
+			nodes ? (real)remainder(atan2(nodes[0].forward.j, nodes[0].forward.i) - atan2(forward.j, forward.i), 2.0 * M_PI) * 57.29578f : 0.0f,
+			nodes ? (real)asin(PIN(nodes[0].forward.k, -1.0f, 1.0f)) * 57.29578f : 0.0f);
+		return;
+	}
+	if (seated_tick == NONE || turret_index == NONE || (now - seated_tick) % TICKS_PER_SECOND ||
+		!(turret = (struct unit_datum *)object_try_and_get(turret_index)))
+	{
+		return;
+	}
+	object_get_orientation(turret_index, &forward, NULL);
+#define H3AT_YAW(v) ((real)remainder(atan2((v)->j, (v)->i) - atan2(forward.j, forward.i), 2.0 * M_PI) * 57.29578f)
+#define H3AT_PITCH(v) ((real)asin(PIN((v)->k, -1.0f, 1.0f)) * 57.29578f)
+	used = (size_t)snprintf(text, sizeof(text), "h3 turret test: tick %ld, %s: look %.1f %.1f, turret aim %.1f %.1f, nodes", now,
+		unit->object.parent_object_index == turret_index ? "seated" : "not seated", H3AT_YAW(&unit->unit.aiming_vector),
+		H3AT_PITCH(&unit->unit.aiming_vector), H3AT_YAW(&turret->unit.aiming_vector), H3AT_PITCH(&turret->unit.aiming_vector));
+	nodes = object_get_node_matrices(turret_index);
+	for (n = 0; nodes && object_has_node(turret_index, (short)n) && n < 8 && used < sizeof(text); n++)
+		used += (size_t)snprintf(text + used, sizeof(text) - used, " %ld:%.1f/%.1f", n, H3AT_YAW(&nodes[n].forward), H3AT_PITCH(&nodes[n].forward));
+#undef H3AT_YAW
+#undef H3AT_PITCH
+	platform_log("%s", text);
+}
+
 void h3_auto_turrets_update(void)
 {
 	long now, i;
 
 	if (h3_level_direct_loaded())
+	{
+		h3at_turret_test();
 		h3at_detach_update();
+		h3at_support_update();
+	}
 	if (!h3at.count || !h3_level_direct_loaded())
 		return;
 	now = game_time_get();
@@ -889,6 +1076,12 @@ long h3_auto_turrets_effect(long k)
 
 void h3_auto_turrets_update(void)
 {
+}
+
+boolean h3_support_weapon_definition(long definition_index)
+{
+	(void)definition_index;
+	return FALSE;
 }
 
 #endif

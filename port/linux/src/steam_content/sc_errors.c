@@ -24,6 +24,9 @@ const char *steam_content_error_text(int error)
 	case STEAM_CONTENT_TOO_LARGE: return "Too large";
 	case STEAM_CONTENT_DISK_FULL: return "Disk full";
 	case STEAM_CONTENT_SERVERS: return "Steam busy";
+	case STEAM_CONTENT_WRONG_PASSWORD: return "Wrong password";
+	case STEAM_CONTENT_WRONG_CODE: return "Wrong code";
+	case STEAM_CONTENT_TOO_MANY: return "Too many tries";
 	default: return "Failed";
 	}
 }
@@ -45,6 +48,9 @@ int steam_content_error_from_result(int step, int eresult)
 	case STEAM_CONTENT_STEP_CONNECT:
 		return STEAM_CONTENT_OFFLINE;
 	case STEAM_CONTENT_STEP_LOGON:
+		/* (too many logons in a while: Steam wants a rest, the sign-in is fine) */
+		if (eresult == SC_RESULT_RATE_LIMIT || eresult == SC_RESULT_LOGON_THROTTLE)
+			return STEAM_CONTENT_SERVERS;
 		/* (the stored sign-in refused: expired, revoked, the password changed) */
 		if (eresult == SC_RESULT_INVALID_PASSWORD || eresult == SC_RESULT_ACCESS_DENIED ||
 			eresult == SC_RESULT_EXPIRED || eresult == SC_RESULT_REVOKED || eresult == SC_RESULT_ACCOUNT_NOT_FOUND ||

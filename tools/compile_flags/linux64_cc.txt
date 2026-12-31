@@ -1,5 +1,5 @@
 # linux64_cc: $linux64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1382 units, 22 sets of flags (tools/compile_flags.py)
+# 1390 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_party/sysroot -isystem build/linux64/third_party/SDL3/include -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/linux64/lp64/port/linux/include/halo_linux_prefix.h -include build/linux64/platform_msvc_semantics.h -Ibuild/linux64/lp64/port/linux/src -Ibuild/linux64/lp64/port/linux/include -Ibuild/linux64/lp64/port/third_party/tomlc17 -Ibuild/linux64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/linux64/lp64/source -Ibuild/linux64/lp64/source/cseries -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter build/linux64/lp64/port/include/xdk
   build/linux64/generated/hud_hires_assets.c -> build/linux64/obj/build/linux64/generated/hud_hires_assets.o
@@ -34,6 +34,8 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/mcc/host/mcc_preview_image.c -> build/linux64/obj/port/common/mcc/host/mcc_preview_image.o
   build/linux64/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/linux64/obj/port/common/mcc/host/mcc_texture_bridge.o
   build/linux64/lp64/port/common/modes/forge/host/forge_store.c -> build/linux64/obj/port/common/modes/forge/host/forge_store.o
+  build/linux64/lp64/port/common/modes/spv3/host/spv3_installer.c -> build/linux64/obj/port/common/modes/spv3/host/spv3_installer.o
+  build/linux64/lp64/port/common/modes/spv3/host/spv3_updates.c -> build/linux64/obj/port/common/modes/spv3/host/spv3_updates.o
   build/linux64/lp64/port/common/ui/host/guide_layout.c -> build/linux64/obj/port/common/ui/host/guide_layout.o
   build/linux64/lp64/port/common/ui/host/launcher.c -> build/linux64/obj/port/common/ui/host/launcher.o
   build/linux64/lp64/port/common/ui/host/lobby_layout.c -> build/linux64/obj/port/common/ui/host/lobby_layout.o
@@ -144,8 +146,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/service_record.c -> build/linux64/obj/port/linux/src/service_record.o
   build/linux64/lp64/port/linux/src/settings_rows.c -> build/linux64/obj/port/linux/src/settings_rows.o
   build/linux64/lp64/port/linux/src/social.c -> build/linux64/obj/port/linux/src/social.o
-  build/linux64/lp64/port/linux/src/spv3_installer.c -> build/linux64/obj/port/linux/src/spv3_installer.o
-  build/linux64/lp64/port/linux/src/spv3_updates.c -> build/linux64/obj/port/linux/src/spv3_updates.o
   build/linux64/lp64/port/linux/src/steam_bridge_api.c -> build/linux64/obj/port/linux/src/steam_bridge_api.o
   build/linux64/lp64/port/linux/src/steam_bridge_cmd.c -> build/linux64/obj/port/linux/src/steam_bridge_cmd.o
   build/linux64/lp64/port/linux/src/steam_bridge_find.c -> build/linux64/obj/port/linux/src/steam_bridge_find.o
@@ -345,6 +345,8 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_network.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_test_carry.o
   build/linux64/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/linux64/obj/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/linux64/lp64/port/common/modes/spv3/game/spv3_initc.c -> build/linux64/obj/port/common/modes/spv3/game/spv3_initc.o
+  build/linux64/lp64/port/common/modes/spv3/game/spv3_mode.c -> build/linux64/obj/port/common/modes/spv3/game/spv3_mode.o
   build/linux64/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/linux64/obj/port/common/modes/stubbs/game/stubbs_campaign.o
   build/linux64/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/linux64/obj/port/common/modes/stubbs/game/stubbs_engine.o
   build/linux64/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/linux64/obj/port/common/modes/stubbs/game/stubbs_functions.o
@@ -375,6 +377,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/server/host/server_moderation.c -> build/linux64/obj/port/common/server/host/server_moderation.o
   build/linux64/lp64/port/common/server/host/server_reports.c -> build/linux64/obj/port/common/server/host/server_reports.o
   build/linux64/lp64/port/common/server/host/server_shared_bans.c -> build/linux64/obj/port/common/server/host/server_shared_bans.o
+  build/linux64/lp64/port/common/server/host/server_votes.c -> build/linux64/obj/port/common/server/host/server_votes.o
   build/linux64/lp64/port/common/ui/game/console_shell.c -> build/linux64/obj/port/common/ui/game/console_shell.o
   build/linux64/lp64/port/common/ui/game/controls_screen.c -> build/linux64/obj/port/common/ui/game/controls_screen.o
   build/linux64/lp64/port/common/ui/game/duct_tape_logo.c -> build/linux64/obj/port/common/ui/game/duct_tape_logo.o
@@ -406,6 +409,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/linux64/obj/port/linux/game/ambient_emitter_lighting.o
   build/linux64/lp64/port/linux/game/ammo_counter_falloff.c -> build/linux64/obj/port/linux/game/ammo_counter_falloff.o
   build/linux64/lp64/port/linux/game/ammo_counter_lighting.c -> build/linux64/obj/port/linux/game/ammo_counter_lighting.o
+  build/linux64/lp64/port/linux/game/appearance_sync.c -> build/linux64/obj/port/linux/game/appearance_sync.o
   build/linux64/lp64/port/linux/game/audio_probe.c -> build/linux64/obj/port/linux/game/audio_probe.o
   build/linux64/lp64/port/linux/game/authored_emitter_lighting.c -> build/linux64/obj/port/linux/game/authored_emitter_lighting.o
   build/linux64/lp64/port/linux/game/browser_screen.c -> build/linux64/obj/port/linux/game/browser_screen.o
@@ -425,6 +429,9 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/developer_flames.c -> build/linux64/obj/port/linux/game/developer_flames.o
   build/linux64/lp64/port/linux/game/direct_join.c -> build/linux64/obj/port/linux/game/direct_join.o
   build/linux64/lp64/port/linux/game/discord_game.c -> build/linux64/obj/port/linux/game/discord_game.o
+  build/linux64/lp64/port/linux/game/films.c -> build/linux64/obj/port/linux/game/films.o
+  build/linux64/lp64/port/linux/game/first_person_body.c -> build/linux64/obj/port/linux/game/first_person_body.o
+  build/linux64/lp64/port/linux/game/first_person_body_rules.c -> build/linux64/obj/port/linux/game/first_person_body_rules.o
   build/linux64/lp64/port/linux/game/game_events.c -> build/linux64/obj/port/linux/game/game_events.o
   build/linux64/lp64/port/linux/game/game_list_claims.c -> build/linux64/obj/port/linux/game/game_list_claims.o
   build/linux64/lp64/port/linux/game/game_stats.c -> build/linux64/obj/port/linux/game/game_stats.o
@@ -484,13 +491,13 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/report_player.c -> build/linux64/obj/port/linux/game/report_player.o
   build/linux64/lp64/port/linux/game/rocket_lighting.c -> build/linux64/obj/port/linux/game/rocket_lighting.o
   build/linux64/lp64/port/linux/game/script_rcon.c -> build/linux64/obj/port/linux/game/script_rcon.o
+  build/linux64/lp64/port/linux/game/second_screen.c -> build/linux64/obj/port/linux/game/second_screen.o
   build/linux64/lp64/port/linux/game/server_browser.c -> build/linux64/obj/port/linux/game/server_browser.o
   build/linux64/lp64/port/linux/game/shield_look.c -> build/linux64/obj/port/linux/game/shield_look.o
-  build/linux64/lp64/port/linux/game/spv3_initc.c -> build/linux64/obj/port/linux/game/spv3_initc.o
-  build/linux64/lp64/port/linux/game/spv3_mode.c -> build/linux64/obj/port/linux/game/spv3_mode.o
   build/linux64/lp64/port/linux/game/stats_log.c -> build/linux64/obj/port/linux/game/stats_log.o
   build/linux64/lp64/port/linux/game/structure_culling.c -> build/linux64/obj/port/linux/game/structure_culling.o
   build/linux64/lp64/port/linux/game/team_change.c -> build/linux64/obj/port/linux/game/team_change.o
+  build/linux64/lp64/port/linux/game/title_profile.c -> build/linux64/obj/port/linux/game/title_profile.o
   build/linux64/lp64/port/linux/game/titles.c -> build/linux64/obj/port/linux/game/titles.o
   build/linux64/lp64/port/linux/game/view_dark.c -> build/linux64/obj/port/linux/game/view_dark.o
   build/linux64/lp64/port/linux/game/voice_game.c -> build/linux64/obj/port/linux/game/voice_game.o

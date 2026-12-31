@@ -1,6 +1,7 @@
 {
   "about": "an MCC map's tags as loading prepares them after the reader: HUD, tags, scripts, geometry, then the MCC tag validator",
   "harness": "port/linux/tests/mcc_prepare_fuzz.c",
+  "sources": ["tools/tests/host_fuzz/halo2_stubs.c"],
   "game_sources": [
     "port/common/mcc/game/mcc_cache_format.c",
     "port/common/mcc/game/mcc_tags.c",

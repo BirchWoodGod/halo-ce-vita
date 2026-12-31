@@ -31,8 +31,21 @@ bars the same way (h3_menu.c). Here that byte comes from Delta alone:
   Delta or in a crossplay game everyone is plain, the host's own players
   too.
 
+Halo 3's joiners also tell the host their players' Halo 3 grants (CGRT)
+and the issuer's certificate, kind 58 too, direction 2, so the host can
+let a joiner wear the armor its grant opens (h3_armor.c). The host keeps
+each one past the lobby, for the game, and checks it as it checks a plate:
+against the home network's root keys, in date, for Halo 3 and for the
+account of the player's checked card (bound in an internet game, as the
+account marks are). A grant that doesn't check opens nothing. An all-zero
+grant takes a player's back (it signed out, or its grant ended). A host
+without this drops direction 2 and puts base in place of granted pieces,
+as before.
+
 Looks only: the level is no game state. Halo 2 also gated hidden playlists
-on the same byte (a hopper's required_level); this does not, yet. A build
+on the same byte (a hopper's required_level): OPTIMATCH does, from the
+local player's own checked grant (h2_match.c), and the site refuses a party
+with a member under it. A build
 without this drops kind 58 as a kind it does not know and draws the plain
 plate for everyone, as before.
 */
@@ -44,6 +57,7 @@ plate for everyone, as before.
 #include "bungie_net/common/message_header.h"
 
 #include "h2_nameplate.h"
+#include "h3_armor.h"
 #include "network_distributed.h"
 #include "network_wire.h"
 #include "halo2_mode.h"
@@ -91,6 +105,19 @@ struct h2_nameplate_grant_message
 	byte issuer[IDENTITY_ISSUER_SIZE];
 };
 
+/* a joiner's Halo 3 grant (CGRT) for one of its players, to the host (an
+all-zero grant and issuer: none, its last taken back) */
+struct h3_grant_message
+{
+	struct distributed_message_header header;
+	byte version;
+	byte direction;   /* 2: a Halo 3 grant, to the host */
+	byte controller;
+	byte title;       /* 3 */
+	byte grant[IDENTITY_GRANT_SIZE];
+	byte issuer[IDENTITY_ISSUER_SIZE];
+};
+
 /* the host's levels, to a joiner */
 struct h2_nameplate_table_message
 {
@@ -122,6 +149,10 @@ static struct
 	unsigned long told_at, own_checked_at;
 	int title;
 	boolean on;
+	/* (a joiner) which of its players' Halo 3 grants it told its host */
+	boolean grant_told[H2_NAMEPLATE_PLAYERS];
+	/* (a host) it kept a joiner's Halo 3 grant (h3_armor.c) */
+	boolean grants_kept;
 } h2_nameplate;
 
 static boolean h2_nameplate_log(void)
@@ -155,6 +186,7 @@ static void h2_nameplate_reset(void)
 	memset(h2_nameplate.grants, 0, sizeof(h2_nameplate.grants));
 	h2_nameplate.changed = h2_nameplate.told_changed = 0;
 	h2_nameplate.told_at = h2_nameplate.own_checked_at = 0;
+	memset(h2_nameplate.grant_told, 0, sizeof(h2_nameplate.grant_told));
 }
 
 static void h2_nameplate_set(int machine, int controller, int level)
@@ -190,7 +222,7 @@ int h2_nameplate_level(long machine_index, short controller)
 
 static void h2_nameplate_send(long machine_index, void *message, int size)
 {
-	byte wide[sizeof(struct h2_nameplate_grant_message) + sizeof(struct h2_nameplate_table_message) + 64];
+	byte wide[sizeof(struct h3_grant_message) + sizeof(struct h2_nameplate_table_message) + 64];
 	struct distributed_message_header *header = (struct distributed_message_header *)message;
 	word built = 0;
 	int wide_size;
@@ -296,6 +328,40 @@ static void h2_nameplate_host_tell(struct network_game *game, short own, unsigne
 	}
 }
 
+/* (a joiner, Halo 3) its players' Halo 3 grants to the host, as often as
+its plates; a player's taken back once when it has none now */
+static void h3_grant_joiner_tell(short own)
+{
+	struct h3_grant_message message;
+	short controller;
+
+	for (controller = 0; controller < H2_NAMEPLATE_PLAYERS; controller++)
+	{
+		boolean have;
+
+		memset(&message, 0, sizeof(message));
+		have = delta_peer_game_local_grant_record(controller, 3, message.grant, message.issuer) != 0;
+		if (!have)
+		{
+			memset(message.grant, 0, sizeof(message.grant));
+			memset(message.issuer, 0, sizeof(message.issuer));
+			if (!h2_nameplate.grant_told[controller])
+				continue;
+		}
+		message.version = H2_NAMEPLATE_VERSION;
+		message.direction = 2;
+		message.controller = (byte)controller;
+		message.title = 3;
+		h2_nameplate_send(NONE, &message, (int)sizeof(message));
+		if (h2_nameplate_log() && have != h2_nameplate.grant_told[controller])
+		{
+			platform_log("nameplate: player %d's Halo 3 grant %s the host (machine %d)", (int)controller,
+				have ? "told" : "taken back from", (int)own);
+		}
+		h2_nameplate.grant_told[controller] = have;
+	}
+}
+
 /* (a joiner) its players' grants to the host, every so often */
 static void h2_nameplate_joiner_tell(short own, unsigned long now)
 {
@@ -318,6 +384,8 @@ static void h2_nameplate_joiner_tell(short own, unsigned long now)
 		if (h2_nameplate_log())
 			platform_log("nameplate: player %d's grant told the host (machine %d)", (int)controller, (int)own);
 	}
+	if (h2_nameplate.title == 3)
+		h3_grant_joiner_tell(own);
 }
 
 void h2_nameplate_lobby_tick(void)
@@ -328,6 +396,12 @@ void h2_nameplate_lobby_tick(void)
 	unsigned long now = system_milliseconds();
 	short own;
 
+	/* (the joiners' Halo 3 grants a host kept: forgotten when it hosts no game) */
+	if (!host && h2_nameplate.grants_kept)
+	{
+		h3_armor_grants_forget();
+		h2_nameplate.grants_kept = FALSE;
+	}
 	if (!h2_nameplate_lobby() || !delta_peer_game_on_delta())
 	{
 		if (h2_nameplate.on)
@@ -353,7 +427,7 @@ void h2_nameplate_lobby_tick(void)
 
 boolean h2_nameplate_lobby_message(long machine_index, void const *message, long size)
 {
-	byte narrow[sizeof(struct h2_nameplate_grant_message) + sizeof(struct h2_nameplate_table_message) + 64];
+	byte narrow[sizeof(struct h3_grant_message) + sizeof(struct h2_nameplate_table_message) + 64];
 	struct distributed_message_header const *header;
 	boolean host = global_network_game_server_get() != NULL;
 	int narrow_size;
@@ -369,6 +443,26 @@ boolean h2_nameplate_lobby_message(long machine_index, void const *message, long
 	/* (a dedicated server has no menus to tick its lobby: ticked here) */
 	if (machine_index != NONE && dedicated_server_active())
 		h2_nameplate_lobby_tick();
+	/* (a joiner's Halo 3 grant: kept for the game past the lobby, so taken
+	whenever this machine hosts a Halo 3 game on Delta; checked against the
+	player's card when its armor is - h3_armor.c) */
+	if (machine_index != NONE && narrow_size >= (int)sizeof(*header) + 4 && narrow[sizeof(*header) + 1] == 2)
+	{
+		struct h3_grant_message told;
+
+		if (!host || halo2_mode_game() != 3 || network_wire_crossplay() || !delta_peer_game_on_delta() ||
+			narrow_size < (int)sizeof(told) || machine_index < 0 || machine_index >= H2_NAMEPLATE_MACHINES ||
+			narrow[sizeof(*header)] != H2_NAMEPLATE_VERSION || narrow[sizeof(*header) + 3] != 3)
+		{
+			return TRUE;
+		}
+		memcpy(&told, narrow, sizeof(told));
+		if (told.controller >= H2_NAMEPLATE_PLAYERS)
+			return TRUE;
+		h3_armor_grant_told(machine_index, told.controller, told.grant, told.issuer);
+		h2_nameplate.grants_kept = TRUE;
+		return TRUE;
+	}
 	/* (dropped: not in a lobby on Delta, another version or title) */
 	if (!h2_nameplate.on || narrow_size < (int)sizeof(*header) + 4 || narrow[sizeof(*header)] != H2_NAMEPLATE_VERSION ||
 		narrow[sizeof(*header) + 3] != (byte)h2_nameplate.title)

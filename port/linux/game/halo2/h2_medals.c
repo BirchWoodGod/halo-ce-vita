@@ -27,6 +27,12 @@ string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 - A vehicle destroyed with its driver: MCC's medal of that name
   (_game_results_medal_new_destroy_opponents_vehicle_killing_driver, read as
   a string in MCC's files).
+Checked against Kirk's Halo 2 decompilation (Halo 2: kirklandsig/halo2-decompiled, src/
+paths; credit KirkLazarus and contributors): the medal kinds match
+include/game_rules/game_results_queries.h:56 e_game_medal, and the chain's
+four seconds game_rules/multiplayer_score_tracking.cpp:60
+k_kill_chain_seconds. The vehicle-with-its-driver medal is MCC's, not the
+Xbox's.
 (This file's rules were first written from a Halo
 2 decompilation; re-stated here from the published rules above, which say
 the same. Where a detail below was only in that source - which counters
@@ -61,6 +67,7 @@ rate limited (h2_medals_protocol.c, fuzzed by net_fuzz_h2_medals.c).
 #include "physics/collision_model_definitions.h"
 #include "units/units.h"
 
+#include "h2_betrayal.h"
 #include "h2_hud.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
@@ -262,6 +269,8 @@ void h2_medals_game_start(void)
 	memset(&h2_medals, 0, sizeof(h2_medals));
 	h2_medals_table_reset(&h2_medals.taken);
 	memset(h2_medals.driving, 0xFF, sizeof(h2_medals.driving));
+	/* (Halo 2's betrayal boot, the host's: h2_betrayal.c) */
+	h2_betrayal_game_start();
 	if (!h2_medals_level())
 		return;
 	h2_medals.counting = h2_medals_runs_game();
@@ -280,6 +289,7 @@ void h2_medals_update(void)
 
 		h2_hud_announcer_update();
 	}
+	h2_betrayal_update();
 	if (!h2_medals.counting || !h2_medals_level())
 		return;
 	data_iterator_new(&iterator, player_data);
@@ -443,6 +453,40 @@ void h2_medals_boarded(long player_index)
 	h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, H2_HUD_GENERAL_BOARDED_VEHICLE, player_index, NONE);
 	if (h2_medals.counting)
 		h2_medals_award(player_index, H2_MEDAL_BOARDED_VEHICLE);
+}
+
+/* (h2_hud.c h2_hud_kill_told, after the kill's medals) our extra medals of
+a kill (h2_medals_protocol.h): a kill of another player who is not a
+teammate; victim_spree is the dead player's kills in a row before it */
+void h2_medals_kill_extras(long killing_player_index, long dead_player_index, boolean friendly_fire, short victim_spree)
+{
+	struct player_datum *killer;
+	struct unit_datum *unit;
+	struct h2_medal_record *record;
+	int extra;
+
+	if (!h2_medals.counting || !h2_medals_level() || killing_player_index == NONE || dead_player_index == NONE ||
+		killing_player_index == dead_player_index || friendly_fire)
+	{
+		return;
+	}
+	killer = player_try_and_get(killing_player_index);
+	if (!killer || !(record = h2_medals_own(killing_player_index)))
+		return;
+	unit = killer->unit_index != NONE ? unit_try_and_get(killer->unit_index) : NULL;
+	for (extra = 0; extra < H2_EXTRA_MEDAL_COUNT; extra++)
+	{
+		boolean earned = extra == H2_EXTRA_MEDAL_KILLJOY ? victim_spree >= 5 :
+			!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+
+		if (!earned || record->extras[extra] >= 255)
+			continue;
+		record->extras[extra]++;
+		h2_medals.due = TRUE;
+		if (h2_medals_logging())
+			platform_log("h2 medals: player %ld: %s (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index),
+				h2_extra_medal_key(extra), (int)record->extras[extra]);
+	}
 }
 
 /* (damage.c, a killing blow to a player's head by damage that can make a

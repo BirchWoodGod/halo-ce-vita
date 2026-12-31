@@ -54,6 +54,10 @@ enum
 	is full, every other second's are dropped, then every other of those,
 	and so on (event_log.c) */
 	EVENT_LOG_SAMPLE_TICKS = 30,
+	/* tracks a game keeps (16 players every half second for half an hour);
+	when full, every other row of each player is dropped and the interval
+	doubles */
+	EVENT_LOG_MAXIMUM_TRACKS = 60000,
 	EVENT_LOG_NONE = -1,
 };
 
@@ -293,6 +297,15 @@ struct event_log_end
 
 /* the most events a game keeps (from the next game) */
 void event_log_set_capacity(int capacity);
+/* tracks (the game viewer's: each living player's place and facing, often)
+from the next game: milliseconds between a player's rows, 0 for none */
+void event_log_set_tracks(int milliseconds);
+/* the ticks between a player's rows now (0: no tracks this game): the
+interval asked for, doubled each time the rows were thinned */
+int event_log_track_ticks(void);
+/* a player's row: where they are and the way they face (degrees, 0 along
+the world's x, counterclockwise) */
+void event_log_track(int slot, int tick, float const position[3], float facing);
 
 /* a new game (what was kept of the last is forgotten); its ID, 32
 hexadecimal digits, from random bytes (16 of them, given) */
@@ -316,6 +329,9 @@ void event_log_player_totals(int slot, struct event_log_player_totals const *tot
 /* the player left (EVENT_LOG_LEFT_*) at the tick; joined again: a new
 session from the tick */
 void event_log_player_left(int slot, int tick, int how);
+/* a player's line is a bot's after all (a bot the host learned of after the
+line began): it stays one */
+void event_log_player_bot(int slot);
 void event_log_player_rejoined(int slot, int tick);
 
 /* shots a player fired with a weapon (its tag folder: weapons\assault
@@ -335,8 +351,8 @@ event_log_add works out. */
 int event_log_add(struct event_log_record const *record);
 
 /* the game's batch as JSON (malloc'd, NUL-terminated, its length in
-*length), NULL if there is nothing to send (no game, or no player) or no
-memory. final: the game's end (the log is empty after); else a part of
+*length), NULL if there is nothing to send (no game, or no player but
+bots: a game of bots alone is no one's, game issue #4423) or no memory. final: the game's end (the log is empty after); else a part of
 the game so far (sent during a long game: the log goes on). invite: the
 game's listed invite, "" if none. */
 char *event_log_finish(struct event_log_end const *end, char const *invite, int final, size_t *length);
@@ -369,6 +385,9 @@ samples */
 int event_upload_enabled(void);
 int event_upload_event_limit(void);
 int event_upload_position_seconds(void);
+/* the milliseconds between a player's tracks (network.events_tracks, 0
+none) */
+int event_upload_track_milliseconds(void);
 /* a batch (event_log_finish's), taken over: compressed, written to
 network.events_folder if set, and sent to the game list on a thread of its
 own, again later if it could not be (the latest part of a game replaces

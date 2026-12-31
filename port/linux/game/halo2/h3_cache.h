@@ -28,11 +28,16 @@ pointer times four, less the section's virtual base), a block's elements'.
 enum
 {
 	H3_CACHE_HEADER_SIZE = 0x4000,
+	/* (an Xbox 360 map's header: its signature, 256 bytes) */
+	H3_CACHE_X360_SIGNATURE = 0x36C,
+	H3_CACHE_X360_SIGNATURE_SIZE = 0x100,
 	H3_CACHE_VERSION = 13,
 	H3_CACHE_NAME_SIZE = 256,
 	H3_CACHE_WHY_SIZE = 160,
 	/* the most bytes h3_cache_at gives at once */
 	H3_CACHE_AT_MAXIMUM = 0x10000,
+	/* the blocks h3_cache_overlay_block replaces at most */
+	H3_OVERLAY_MAXIMUM = 16,
 };
 
 /* ---------- structures */
@@ -46,9 +51,9 @@ struct h3_cache_tag
 };
 
 /* a resource: its control (definition) bytes, fixed up - each pointer in
-it the fixup's value: its kind in the top nibble (2: the control, 4: the
-required page's data, 6: the optional page's), the offset in the low 28
-bits - and where its data is */
+it the fixup's value: its type in the top three bits (1: the control, 2:
+the required page's data, 3: the optional page's), the offset in the low
+29 bits - and where its data is */
 struct h3_resource
 {
 	long index;
@@ -109,11 +114,22 @@ resources' page data big-endian (the makers swap it: h3x_swap_*) */
 boolean h3_cache_is_x360(
 	struct h3_cache const *cache);
 
+/* (an Xbox 360 map) the CRC-32 of its header's signature: what a map variant saved on this map file keeps to say so.
+FALSE: none known (MCC's maps have no such header) */
+boolean h3_cache_map_signature_hash(
+	struct h3_cache const *cache,
+	unsigned long *hash);
+
 /* whether two caches of an Xbox 360 map read the one tag section
 translation (shared: none made again for the second) */
 boolean h3_cache_translation_shared(
 	struct h3_cache const *cache,
 	struct h3_cache const *other);
+/* a parked translation (no open cache holds it) freed now: its KB, 0 if
+none was parked, -1 if an open cache holds it */
+#define H3_CACHE_UNPARK 1
+long h3_cache_translation_unpark(void);
+
 char const *h3_cache_scenario_path(
 	struct h3_cache const *cache);
 
@@ -166,8 +182,16 @@ boolean h3_cache_block(
 	unsigned long element_size,
 	long *count,
 	unsigned long *elements);
-/* a tag reference at address (group, then the datum at +0xC): the tag
-(NONE: none) */
+/* a tag block given other elements for this cache's readers (a map variant's objects over the
+scenario's): from now on h3_cache_block at address gives count elements whose bytes are a copy of
+data (count * element_size bytes), read as any tag data. The map's file is not touched. FALSE if
+there is no room: the block stays the map's */
+boolean h3_cache_overlay_block(
+	struct h3_cache *cache,
+	unsigned long address,
+	unsigned long element_size,
+	long count,
+	void const *data);
 /* a tag data reference at address: its size and its bytes' address */
 boolean h3_cache_data(
 	struct h3_cache *cache,
@@ -177,6 +201,12 @@ boolean h3_cache_data(
 long h3_cache_reference(
 	struct h3_cache *cache,
 	unsigned long address);
+/* the first-person hands (a render model's tag) of one of the globals'
+player representations (2 a multiplayer Spartan, 3 an Elite); NONE where
+the map has none, or on an Xbox 360 map */
+long h3_cache_player_hands(
+	struct h3_cache *cache,
+	long representation);
 /* a string id's text ("" if not one) */
 char const *h3_cache_string(
 	struct h3_cache const *cache,
@@ -211,8 +241,9 @@ boolean h3_cache_resource_get(
 	struct h3_resource *resource);
 void h3_resource_free(
 	struct h3_resource *resource);
-/* a fixed-up pointer of its control at offset: its kind (2, 4, 6) and
-offset; FALSE if it is none or past the control */
+/* a fixed-up pointer of its control at offset: its kind (2, 4, 6: the
+fixup's type, its top three bits, doubled) and offset (the low 29 bits);
+FALSE if it is none or past the control */
 boolean h3_resource_pointer(
 	struct h3_resource const *resource,
 	unsigned long offset,
@@ -275,6 +306,9 @@ wanted): a cache kept for its pages alone */
 void h3_cache_trim(
 	struct h3_cache *cache);
 
+/* how many English strings the map has (0: none read) */
+long h3_cache_locale_count(
+	struct h3_cache *cache);
 /* the English text (UTF-8, as h3_cache_locale_text's) of the map's index-th
 string, its string id in *string_id (either may be NULL): a string list's
 strings in order, from the first of its range. NULL past the last */
@@ -282,5 +316,31 @@ char const *h3_cache_locale_text_at(
 	struct h3_cache *cache,
 	long index,
 	unsigned long *string_id);
+
+/* (an MCC Workshop map's check before it plays, halo2_mode.c) its pages in
+shared files: how many, how many stored (codec -1), and a sample of them
+read (up to H3_CACHE_CHECK_SAMPLES, spread over them; a compressed one
+inflated, its first 4 MB at most). On a shared.map the map wasn't built for
+about half of such reads fail (46-56% in all 5 cases surveyed) */
+enum { H3_CACHE_CHECK_SAMPLES = 64 };
+
+struct h3_cache_shared_check
+{
+	long shared_pages;
+	long stored_pages;
+	long sampled;
+	long failed;
+	/* the map's pages are in the zone's layout (an Editing Kit map's) */
+	boolean zone_layout;
+	/* a stored page in a shared file that has a section table: MCC's own
+	layout, which a stored page at a file offset can't be told right in */
+	boolean stored_in_sectioned;
+	/* the shared file of the first page that failed ("" none) */
+	char failed_file[64];
+};
+
+void h3_cache_shared_pages_check(
+	struct h3_cache *cache,
+	struct h3_cache_shared_check *check);
 
 #endif

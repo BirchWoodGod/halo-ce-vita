@@ -45,6 +45,9 @@ enum
 };
 
 #define PLANE_TOLERANCE 0.25f
+/* how far outside a triangle's box a point is surely not on it: more than
+the plane tolerance, and than the slack of the in-triangle test */
+#define BOUNDS_MARGIN 0.5f
 
 /* ---------- structures */
 
@@ -59,10 +62,16 @@ static struct
 {
 	void const *structure;      /* the structure the grid is of */
 	long surface_count;
+	struct tag_block surfaces;  /* (its surfaces' block as it was: another level's structure at the same place differs) */
 	float x0, y0;
 	long columns, rows;
 	long *first;                /* columns * rows + 1 */
 	struct grid_triangle *triangles;
+	/* each surface's box - x, y, z least, then most -, so that a look-up
+	reads the vertices of the few triangles near its point alone, not of
+	every triangle of the cell (a Halo 3 level's cell holds hundreds, at
+	every height). NULL: none, every triangle of the cell is read */
+	float (*bounds)[6];
 } grid;
 
 /* ---------- private code */
@@ -78,14 +87,40 @@ static boolean material_usable(struct structure_lightmap const *lightmap, struct
 			material->vertices.type == _rasterizer_vertex_type_environment_compressed);
 }
 
-static void triangle_points(struct structure_bsp *structure, struct structure_material const *material, long surface_index,
+/* a surface's three points, FALSE (none read) when the surface or one of its
+vertices is not the structure's or the material's - a grid that outlived
+its structure's data (Ascension's CTF start halted on the host and its
+client: an assert on the surfaces' block, then a fault reading a vertex) */
+static boolean triangle_points(struct structure_bsp *structure, struct structure_material const *material, long surface_index,
 	real_point3d points[3])
 {
-	struct structure_surface const *surface = TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface);
+	struct structure_surface const *surface;
 	int k;
 
+	if (surface_index < 0 || surface_index >= structure->surfaces.count)
+		return FALSE;
+	surface = TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface);
+	for (k = 0; k < 3; k++)
+	{
+		if (material->vertices.count > 0 && (long)surface->vertex_indices[k] >= material->vertices.count)
+			return FALSE;
+	}
 	for (k = 0; k < 3; k++)
 		environment_vertex_compressed_get_point(material_vertex(material, surface->vertex_indices[k]), &points[k]);
+	return TRUE;
+}
+
+/* the grid's lightmap and material, NULL when they are not the structure's */
+static struct structure_material *grid_material(struct structure_bsp *structure, struct grid_triangle const *g)
+{
+	struct structure_lightmap *lightmap;
+
+	if (g->lightmap < 0 || g->lightmap >= structure->lightmaps.count)
+		return NULL;
+	lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, g->lightmap, struct structure_lightmap);
+	if (g->material < 0 || g->material >= lightmap->materials.count)
+		return NULL;
+	return TAG_BLOCK_GET_ELEMENT(&lightmap->materials, g->material, struct structure_material);
 }
 
 /* each usable triangle passed to visit (with its cell range) */
@@ -112,9 +147,8 @@ static void triangles_visit(struct structure_bsp *structure, boolean bounds_only
 				float lo[2], hi[2];
 				int k;
 
-				if (s < 0 || s >= structure->surfaces.count)
+				if (s < 0 || s >= structure->surfaces.count || !triangle_points(structure, material, s, p))
 					continue;
-				triangle_points(structure, material, s, p);
 				lo[0] = hi[0] = p[0].x;
 				lo[1] = hi[1] = p[0].y;
 				for (k = 1; k < 3; k++)
@@ -170,9 +204,55 @@ static void grid_dispose(void)
 {
 	free(grid.first);
 	free(grid.triangles);
+	free(grid.bounds);
 	grid.first = NULL;
 	grid.triangles = NULL;
+	grid.bounds = NULL;
 	grid.structure = NULL;
+}
+
+/* the box of every surface the grid holds (a surface two materials draw: of
+both) */
+static void bounds_build(struct structure_bsp *structure)
+{
+	long count = structure->surfaces.count, i;
+	short l, m;
+
+	if (count <= 0 || (grid.bounds = malloc((unsigned long)count * sizeof(*grid.bounds))) == NULL)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		grid.bounds[i][0] = grid.bounds[i][1] = grid.bounds[i][2] = 1e30f;
+		grid.bounds[i][3] = grid.bounds[i][4] = grid.bounds[i][5] = -1e30f;
+	}
+	for (l = 0; l < structure->lightmaps.count; l++)
+	{
+		struct structure_lightmap *lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, l, struct structure_lightmap);
+
+		for (m = 0; m < lightmap->materials.count; m++)
+		{
+			struct structure_material *material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, m, struct structure_material);
+			long s;
+
+			if (!material_usable(lightmap, material))
+				continue;
+			for (s = material->first_surface_index; s < material->first_surface_index + material->surface_count; s++)
+			{
+				real_point3d p[3];
+				float *b;
+				int k;
+
+				if (s < 0 || s >= count || !triangle_points(structure, material, s, p))
+					continue;
+				b = grid.bounds[s];
+				for (k = 0; k < 3; k++)
+				{
+					b[0] = fminf(b[0], p[k].x), b[1] = fminf(b[1], p[k].y), b[2] = fminf(b[2], p[k].z);
+					b[3] = fmaxf(b[3], p[k].x), b[4] = fmaxf(b[4], p[k].y), b[5] = fmaxf(b[5], p[k].z);
+				}
+			}
+		}
+	}
 }
 
 static boolean grid_build(struct structure_bsp *structure)
@@ -183,6 +263,7 @@ static boolean grid_build(struct structure_bsp *structure)
 	grid_dispose();
 	grid.structure = structure;
 	grid.surface_count = structure->surfaces.count;
+	grid.surfaces = structure->surfaces;
 	triangles_visit(structure, TRUE, bounds, NULL);
 	if (getenv("HALO_H2_OBJECT_TRACE"))
 	{
@@ -234,6 +315,7 @@ static boolean grid_build(struct structure_bsp *structure)
 	triangles_visit(structure, FALSE, NULL, fill_visit);
 	free(fill);
 	fill = NULL;
+	bounds_build(structure);
 	return TRUE;
 }
 
@@ -254,24 +336,33 @@ boolean h2_lighting_surface_at_point(
 
 	if (!structure || !h2_lighting_overbright())
 		return FALSE;
-	if (grid.structure != structure || grid.surface_count != structure->surfaces.count)
+	if (grid.structure != structure || grid.surface_count != structure->surfaces.count ||
+		memcmp(&grid.surfaces, &structure->surfaces, sizeof(grid.surfaces)))
 		grid_build(structure);
 	if (!grid.first)
 		return FALSE;
 	c = (long)((point->x - grid.x0) / GRID_CELL_SIZE);
 	r = (long)((point->y - grid.y0) / GRID_CELL_SIZE);
-	if (point->x < grid.x0 || point->y < grid.y0 || c >= grid.columns || r >= grid.rows)
+	if (!(point->x >= grid.x0) || !(point->y >= grid.y0) || c < 0 || r < 0 || c >= grid.columns || r >= grid.rows)
 		return FALSE;
 	for (i = grid.first[r * grid.columns + c]; i < grid.first[r * grid.columns + c + 1]; i++)
 	{
 		struct grid_triangle const *g = &grid.triangles[i];
-		struct structure_lightmap *lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, g->lightmap, struct structure_lightmap);
-		struct structure_material *material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, g->material, struct structure_material);
+		struct structure_material *material;
 		real_point3d p[3];
 		real_vector3d e1, e2, n;
 		real length, distance, u, v;
 
-		triangle_points(structure, material, g->surface, p);
+		if (grid.bounds)
+		{
+			float const *b = grid.bounds[g->surface];
+
+			if (point->x < b[0] - BOUNDS_MARGIN || point->x > b[3] + BOUNDS_MARGIN || point->y < b[1] - BOUNDS_MARGIN ||
+				point->y > b[4] + BOUNDS_MARGIN || point->z < b[2] - BOUNDS_MARGIN || point->z > b[5] + BOUNDS_MARGIN)
+				continue;
+		}
+		if (!(material = grid_material(structure, g)) || !triangle_points(structure, material, g->surface, p))
+			continue;
 		e1.i = p[1].x - p[0].x, e1.j = p[1].y - p[0].y, e1.k = p[1].z - p[0].z;
 		e2.i = p[2].x - p[0].x, e2.j = p[2].y - p[0].y, e2.k = p[2].z - p[0].z;
 		n.i = e1.j * e2.k - e1.k * e2.j;
@@ -316,24 +407,34 @@ boolean h2_lighting_surface_below_point(
 
 	if (!structure || !h2_lighting_overbright())
 		return FALSE;
-	if (grid.structure != structure || grid.surface_count != structure->surfaces.count)
+	if (grid.structure != structure || grid.surface_count != structure->surfaces.count ||
+		memcmp(&grid.surfaces, &structure->surfaces, sizeof(grid.surfaces)))
 		grid_build(structure);
 	if (!grid.first)
 		return FALSE;
 	c = (long)((point->x - grid.x0) / GRID_CELL_SIZE);
 	r = (long)((point->y - grid.y0) / GRID_CELL_SIZE);
-	if (point->x < grid.x0 || point->y < grid.y0 || c >= grid.columns || r >= grid.rows)
+	if (!(point->x >= grid.x0) || !(point->y >= grid.y0) || c < 0 || r < 0 || c >= grid.columns || r >= grid.rows)
 		return FALSE;
 	for (i = grid.first[r * grid.columns + c]; i < grid.first[r * grid.columns + c + 1]; i++)
 	{
 		struct grid_triangle const *g = &grid.triangles[i];
-		struct structure_lightmap *lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, g->lightmap, struct structure_lightmap);
-		struct structure_material *material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, g->material, struct structure_material);
+		struct structure_material *material;
 		real_point3d p[3], at;
 		real_vector3d e1, e2, n;
 		real z, u, v;
 
-		triangle_points(structure, material, g->surface, p);
+		/* (the point straight under it, between its height and depth below) */
+		if (grid.bounds)
+		{
+			float const *b = grid.bounds[g->surface];
+
+			if (point->x < b[0] - BOUNDS_MARGIN || point->x > b[3] + BOUNDS_MARGIN || point->y < b[1] - BOUNDS_MARGIN ||
+				point->y > b[4] + BOUNDS_MARGIN || point->z - depth > b[5] + BOUNDS_MARGIN || point->z < b[2] - BOUNDS_MARGIN)
+				continue;
+		}
+		if (!(material = grid_material(structure, g)) || !triangle_points(structure, material, g->surface, p))
+			continue;
 		e1.i = p[1].x - p[0].x, e1.j = p[1].y - p[0].y, e1.k = p[1].z - p[0].z;
 		e2.i = p[2].x - p[0].x, e2.j = p[2].y - p[0].y, e2.k = p[2].z - p[0].z;
 		n.i = e1.j * e2.k - e1.k * e2.j;
