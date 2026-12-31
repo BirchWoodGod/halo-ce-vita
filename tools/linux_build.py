@@ -202,6 +202,21 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
 # the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
 HALO2_DEFINES = ["-DHALO_HALO2"]
+# (and Reach's map reading, port/linux/game/reach: the manifest's reach set,
+# built with Halo 2 mode's units and flags and HALO_REACH, only with
+# configure.py --reach. Off in every default and release build)
+REACH_DEFINES = ["-DHALO_REACH"]
+_reach = False
+
+
+def reach_enable() -> None:
+    """configure.py --reach: Reach's units and HALO_REACH in Halo 2 mode's build"""
+    global _reach
+    if not _reach:
+        _reach = True
+        HALO2_DEFINES.extend(REACH_DEFINES)
+
+
 # (and its WMA sounds' decoder: FFmpeg's WMA v1/v2 decoder, trimmed,
 # LGPL-2.1-or-later, port/third_party/ffmpeg-wma - the Xbox maps' announcer
 # and menu music, MCC's main menu music; Halo 2 mode's units only)
@@ -226,8 +241,9 @@ def celt_sources() -> List[Path]:
 
 
 def halo2_sources() -> List[Path]:
-    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2)"""
-    return manifest().units("halo2")
+    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2),
+    and with configure.py --reach the reach set's (port/linux/game/reach)"""
+    return manifest().units("halo2") + (manifest().units("reach") if _reach else [])
 
 
 def jolt_sources(halo2: bool = False) -> List[Path]:

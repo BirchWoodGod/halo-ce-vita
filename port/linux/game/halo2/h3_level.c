@@ -66,7 +66,9 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_make_state.h"
 #include "h3_coop.h"
 #include "h3_cache.h"
-#include "h3_reach.h"
+#ifdef HALO_REACH
+#include "../reach/reach_level.h"
+#endif
 #include "h3_x360.h"
 #include "h2_level.h"
 #include "h3_sandbox.h"
@@ -30810,28 +30812,17 @@ H3_ALIGN static boolean level_make(
 	if (h3_odst)
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
 #endif
-	/* (Reach mode alone, exploratory: HALO_REACH=1. The later title's map
-	opens in the cache reader, but its scenario, structure BSP, shaders and
-	objects are not Halo 3's or ODST's layouts, and the make reads none of
-	them yet. What is read - the level's render geometry, h3_reach.c - is
-	counted for the log, and the make stops here with a plain reason, where
-	it would have read the map by ODST's layouts: it has ODST's tag groups) */
+#ifdef HALO_REACH
+	/* (Reach's map: read as far as it is, then a plain reason: reach_level.h) */
 	if (h3_cache_is_reach(build->cache))
 	{
-		struct h3_reach_geometry_stats stats;
-		char reach_why[H3_CACHE_WHY_SIZE] = "";
+		char reach_why[H3_CACHE_WHY_SIZE];
 
-		if (h3_reach_level_geometry(build->cache, NULL, NULL, &stats, reach_why, sizeof(reach_why)))
-		{
-			platform_log("h3 reach: %s: its geometry read: %ld structure BSPs, %ld meshes, %ld clusters (%ld triangles), %ld instances (%ld triangles, %ld with no mesh)",
-				name, stats.bsps, stats.meshes, stats.clusters, stats.cluster_triangles, stats.instances, stats.instance_triangles,
-				stats.instances_skipped);
-		}
-		else
-			platform_log("h3 reach: %s: its geometry not read: %s", name, reach_why);
-		build_fail(build, "Reach mode reads this map's tags and geometry, but the level make does not read its layouts yet");
+		reach_level_refuse(build->cache, name, reach_why, sizeof(reach_why));
+		build_fail(build, reach_why);
 		goto done;
 	}
+#endif
 	{
 		long sbsp = h3_cache_find_tag(build->cache, 'sbsp', NULL);
 		long lbsp = h3_cache_find_tag(build->cache, 'Lbsp', NULL);

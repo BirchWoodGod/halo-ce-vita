@@ -1,12 +1,12 @@
 /*
-H3_REACH.C
+REACH_GEOMETRY.C
 
-Reach mode (exploratory; HALO_REACH=1 alone): a level's render geometry
-through Halo 3's cache reader (h3_cache.c), as triangles in the world.
+Reach's maps (reach_geometry.h): a level's render geometry through Halo 3's
+cache reader (h3_cache.c), as triangles in the world.
 
-What the later title's maps hold, measured on the player's own MCC files
-(20_sword_slayer and others); the field names from Assembly's ReachMCC
-plugins (XboxChaos, GPL-3: read as a reference, no code):
+What Reach's maps hold, measured on the player's own MCC files
+(20_sword_slayer and others, read in place); the field names from Assembly's
+published ReachMCC plugins (XboxChaos: format facts only, no code):
 
 - the lightmap BSP (Lbsp, one of a structure BSP's name) holds the render
   geometry, as Halo 3's does: meshes at 0x7C (0x5C each: parts at 0 - 0x18
@@ -25,11 +25,15 @@ plugins (XboxChaos, GPL-3: read as a reference, no code):
   the block at the root's 0x48, 0x9C each: scale, forward, left, up,
   position (thirteen reals), the mesh at 0x34, the compression at 0x38.
 
-Nothing here is read unless the cache is Reach mode's (h3_cache_is_reach).
+Nothing here is read unless the cache is Reach's (h3_cache_is_reach).
 Read only; every count and offset checked: the file is anyone's.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "h3_reach.h"
+#include "reach_geometry.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -204,7 +208,7 @@ failed:
 is), then through transform (NULL: none; scale, forward, left, up,
 position). Its triangles' count, -1 if the mesh has none to draw */
 static long mesh_emit(struct reach_geometry *g, long index, float const *bounds, float const *transform,
-	h3_reach_triangles_proc *proc, void *context)
+	reach_triangles_proc *proc, void *context)
 {
 	struct reach_mesh *mesh;
 	long part, total = 0;
@@ -352,10 +356,10 @@ static boolean geometry_begin(struct reach_geometry *g, struct h3_cache *cache, 
 
 /* ---------- public code */
 
-boolean h3_reach_level_geometry(struct h3_cache *cache, h3_reach_triangles_proc *proc, void *context,
-	struct h3_reach_geometry_stats *stats, char *why, long why_size)
+boolean reach_level_geometry(struct h3_cache *cache, reach_triangles_proc *proc, void *context,
+	struct reach_geometry_stats *stats, char *why, long why_size)
 {
-	struct h3_reach_geometry_stats none;
+	struct reach_geometry_stats none;
 	long tag_count, tag;
 
 	if (!stats)
@@ -363,7 +367,7 @@ boolean h3_reach_level_geometry(struct h3_cache *cache, h3_reach_triangles_proc 
 	memset(stats, 0, sizeof(*stats));
 	if (!h3_cache_is_reach(cache))
 	{
-		why_set(why, why_size, "it is not a Reach mode map");
+		why_set(why, why_size, "it is not a Reach map");
 		return FALSE;
 	}
 	tag_count = h3_cache_tag_count(cache);

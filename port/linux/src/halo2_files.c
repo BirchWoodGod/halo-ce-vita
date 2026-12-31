@@ -261,8 +261,12 @@ static int holds_maps(int game, const char *folder, char *why, size_t why_size)
 			snprintf(why, why_size, "its shared.map is not %s's", game_titles[game]);
 		return 0;
 	}
-	/* (Reach mode alone, exploratory: a folder of the later title's maps has none of Halo 3's levels) */
-	if (game == 1 && !holds_halo3_level(folder) && !content_map_reach_mode())
+	/* (with configure.py --reach and HALO_REACH=1: a folder of Reach's maps has none of Halo 3's levels) */
+#ifdef HALO_REACH
+	if (game == 1 && !holds_halo3_level(folder) && !reach_mode())
+#else
+	if (game == 1 && !holds_halo3_level(folder))
+#endif
 	{
 		snprintf(why, why_size, "none of Halo 3's own levels");
 		return 0;

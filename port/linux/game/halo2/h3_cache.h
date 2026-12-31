@@ -113,9 +113,8 @@ char const *h3_cache_name(
 resources' page data big-endian (the makers swap it: h3x_swap_*) */
 boolean h3_cache_is_x360(
 	struct h3_cache const *cache);
-/* Reach mode (exploratory, HALO_REACH=1 alone), and whether a cache is that
-title's map */
-boolean h3_reach_mode(void);
+/* whether a cache is Reach's map (port/linux/game/reach: only with
+configure.py --reach and HALO_REACH=1) */
 boolean h3_cache_is_reach(
 	struct h3_cache const *cache);
 
