@@ -3678,8 +3678,9 @@ int h3_menu_basic_draw(void const *bounds)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_VITA)
 	basic_overlay = ui_overlay_available() != 0;
 #else
-	/* (the Vita: in this engine's interface font, drawn with the menus' own pass at the display's size) */
-	basic_overlay = FALSE;
+	/* (the Vita: in this engine's interface font, drawn with the menus' own pass at the display's size - but Chupathingy's
+	own front end, which draws with the overlay as the Guide does, and the basic screens it leaves to this file) */
+	basic_overlay = h3_front_ours() && ui_overlay_available();
 #endif
 	/* (Chupathingy's own front end: its screens, over its level when that is up) */
 	if (basic_overlay && h3_front_ours() && front_draw(h3_front_scene_up()))
