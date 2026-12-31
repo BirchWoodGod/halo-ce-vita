@@ -1993,8 +1993,11 @@ static short main_rows(short *rows)
 			rows[count++] = _basic_main_direct;
 		}
 		/* (Forge: a map picked, then Halo 3's Forge of it - forge.c, its palette and screens the map's own) */
+#if !defined(HALO_VITA)
+		/* (not on the Vita: its Halo 3 plays custom games alone) */
 		if (basic.map_count > 0 && !(getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE"))))
 			rows[count++] = _basic_main_forge;
+#endif
 		/* (after the custom games, as the 360's main menu lists THEATER after them) */
 		rows[count++] = _basic_main_theater;
 	}
@@ -3394,11 +3397,14 @@ void h3_menu_basic_update(void)
 		if (basic.screen == _basic_screen_main)
 		{
 			int config_boolean(char const *name);
-			short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
+			short rows[NUMBER_OF_BASIC_MAIN_ROWS], k;
+			/* (Chupathingy's own front end: its CUSTOM GAMES, after the dimmed CAMPAIGN) */
+			boolean ours = h3_front_ours();
+			short count = ours ? front_main_rows(rows) : main_rows(rows);
 
 			for (k = 0; k < count && !config_boolean("network.online"); k++)
 			{
-				if (rows[k] == _basic_main_host)
+				if (rows[k] == (ours ? _basic_main_custom : _basic_main_host))
 				{
 					basic.focus[_basic_screen_main] = k;
 					break;

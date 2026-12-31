@@ -126,6 +126,12 @@ static int h3fs_background(void)
 {
 	char const *value = config_string("halo3.menu_background");
 
+#if defined(HALO_VITA)
+	/* (the Vita: plain, whatever the setting - a background level is a second level in its memory, and its stills
+	need the level once) */
+	(void)value;
+	return 2;
+#endif
 	if (value && !strcmp(value, "plain"))
 		return 2;
 	if (value && !strcmp(value, "still"))

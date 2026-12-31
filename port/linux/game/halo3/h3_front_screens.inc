@@ -311,13 +311,21 @@ static short front_main_rows(short *rows)
 		rows[count++] = _basic_main_quit;
 		return count;
 	}
+#if BASIC_GAME_PICKER
+	/* (a console's picker: its CAMPAIGN dimmed, the port's words under it - the basic front end's row) */
+	rows[count++] = _basic_main_console_campaign;
+#else
 	rows[count++] = _basic_main_campaign;
+#endif
 #if defined(HALO_GUIDE)
 	rows[count++] = _basic_main_matchmaking;
 #endif
 	rows[count++] = _basic_main_custom;
 	rows[count++] = _basic_main_join;
+#if !defined(HALO_VITA)
+	/* (no Forge on the Vita: its Halo 3 plays custom games alone) */
 	rows[count++] = _basic_main_forge;
+#endif
 	rows[count++] = _basic_main_theater;
 	/* (Delta's friends and clan - h3_social.h -, where Delta is on) */
 	if (front_delta_on())
@@ -534,6 +542,11 @@ static void front_setting_step(char const *key, char const *const *values, short
 	char const *now = config_string(key);
 	short k;
 
+#if defined(HALO_VITA)
+	/* (the Vita's background is always plain: h3fs_background) */
+	if (!strcmp(key, "halo3.menu_background"))
+		return;
+#endif
 	for (k = 0; k < count && !(now && !strcmp(now, values[k])); k++)
 		;
 	k = (short)(k >= count ? 0 : (k + delta + count) % count);
@@ -550,6 +563,11 @@ static short front_value_index(char const *key, char const *const *values, short
 	char const *now = config_string(key);
 	short k;
 
+#if defined(HALO_VITA)
+	/* (the Vita's background is always plain: h3fs_background) */
+	if (!strcmp(key, "halo3.menu_background"))
+		return 3;
+#endif
 	for (k = 0; k < count; k++)
 		if (now && !strcmp(now, values[k]))
 			return k;
@@ -618,6 +636,9 @@ static boolean front_accept(void)
 			screen_open(_basic_screen_campaign3);
 			basic.focus[_basic_screen_campaign3] = _front_campaign_start;
 			platform_log("h3 front: CAMPAIGN");
+			return TRUE;
+		case _basic_main_console_campaign:
+			note(campaign_refused());
 			return TRUE;
 		case _basic_main_custom:
 			if (front_lobby_host(front.play_on == _front_on_online && !online_offered() ? _front_on_network : front.play_on))
@@ -1487,6 +1508,7 @@ static void front_main_row_text(short row, char const **name, char const **line)
 			"Play the story alone or with up to three friends.";
 		return;
 	case _basic_main_firefight: *name = "FIREFIGHT"; *line = "Hold out against wave after wave of the Covenant."; return;
+	case _basic_main_console_campaign: *name = "CAMPAIGN"; *line = campaign_refused(); return;
 	case _basic_main_matchmaking:
 		h3_match_view(&view);
 		*name = "MATCHMAKING";
@@ -1599,7 +1621,8 @@ static int front_draw(boolean scene)
 			front_main_row_text(rows[k], &name, &what);
 			if (rows[k] == _basic_main_settings)
 				online_rule(x + 4.0f, column_top + 8.0f + (float)FRONT_ROW_STEP * (float)k - 2.0f, column_width - 16.0f);
-			front_row(x, column_top + 8.0f + (float)FRONT_ROW_STEP * (float)k, column_width - 8.0f, k == focus, TRUE, name, NULL);
+			front_row(x, column_top + 8.0f + (float)FRONT_ROW_STEP * (float)k, column_width - 8.0f, k == focus,
+				rows[k] != _basic_main_console_campaign, name, NULL);
 			if (k == focus)
 				line = what;
 		}
