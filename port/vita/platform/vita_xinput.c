@@ -77,6 +77,12 @@ int halo_keyboard_prompts(void)
 	return 0;
 }
 
+/* (the main menu's letter keys: no keyboard) */
+unsigned long halo_keyboard_menu_letters(void)
+{
+	return 0;
+}
+
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
 {
 	(void)action;

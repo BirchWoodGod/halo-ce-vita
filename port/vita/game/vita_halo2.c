@@ -87,7 +87,15 @@ int halo_keyboard_prompts_player(int local_player_index)
 	return 0;
 }
 
-/* ---------- the desktop renderer's draw labels (d3d8_gl.c) */
+/* ---------- the desktop renderer's questions (d3d8_gl.c)
+
+(the modern lighting's renderer: the Vita's is its own, not bgfx) */
+int halo_ml_renderer_bgfx(void)
+{
+	return 0;
+}
+
+/* (the draw labels) */
 
 void xgpu_draw_label(char const *pass, void const *shader)
 {
