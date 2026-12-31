@@ -4,13 +4,14 @@ configure.py --reach (HALO_REACH), then HALO_REACH=1.
 
 Synthetic bytes only: no map is read, fetched or written but the made-up
 ones here. A made-up map is shaped as Reach's are (reach/reach_cache.h):
-Halo 3's header with nothing at 0x3FFC, its tag pointers the address over
-four less 0x50000000, and 17 string id sets. Checked:
+a 0xA000 byte header with 'foot' at 0x9FFC and nothing at Halo 3's 0x3FFC,
+its tag pointers the address over four less 0x50000000, and 17 string id
+sets. Checked:
 - the header's kind (content_map_header.h): Halo 3's with HALO_REACH=1 in the
   Reach build, none without it or in any other build; a Halo 3 header stays
   Halo 3's either way;
 - the cache reader opens the made-up Reach map only in the Reach build with
-  HALO_REACH=1, says it is Reach's, and reads a page through its biased
+  HALO_REACH=1 (and not without its 'foot' at 0x9FFC), says it is Reach's, and reads a page through its biased
   pointers (zone, play, page) to the bytes put there;
 - the same map with Halo 3's pointers and 'foot' still opens as Halo 3's,
   and is not Reach's;
@@ -114,14 +115,18 @@ KIND = r"""
 
 int main(int argc, char **argv)
 {
-	static unsigned char header[0x4000];
+	static unsigned char header[0xA000];
 	FILE *f = argc == 2 ? fopen(argv[1], "rb") : NULL;
+	size_t got;
 
-	if (!f || fread(header, 1, sizeof(header), f) != sizeof(header))
+	if (!f)
 		return 2;
+	got = fread(header, 1, sizeof(header), f);
 	fclose(f);
-	printf("kind %d halo3 %d\n", content_map_kind_of_little_endian(header, sizeof(header), 13),
-		content_map_kind_of_little_endian(header, sizeof(header), 13) == CONTENT_MAP_KIND_HALO3_MCC);
+	/* (the whole header, as a reader of 0xA000 bytes has it, and Halo 3's 0x4000 alone) */
+	printf("kind %d halo3 %d short %d\n", content_map_kind_of_little_endian(header, got, 13),
+		content_map_kind_of_little_endian(header, got, 13) == CONTENT_MAP_KIND_HALO3_MCC,
+		content_map_kind_of_little_endian(header, 0x4000, 13) == CONTENT_MAP_KIND_HALO3_MCC);
 	return 0;
 }
 """
@@ -183,13 +188,15 @@ def build_kind(directory: Path, reach: bool) -> Path:
     return out
 
 
-def made_map(path: Path, reach: bool, string_sets: int):
+def made_map(path: Path, reach: bool, string_sets: int, reach_foot: bool = True):
     """a made-up MCC map, two tags (zone and play) and one page of PAYLOAD,
     shaped as Reach's (reach: no 'foot', pointers less REACH_BIAS) or as Halo
     3's (as tools/test_h3_native_tags.py's layout_map)"""
     packer = zlib.compressobj(9, zlib.DEFLATED, -15)
     packed = packer.compress(PAYLOAD) + packer.flush()
-    debug_at, resource_at, tags_at, tags_size = 0x4000, 0x5000, 0x6000, 0x1000
+    # (Reach's sections after its 0xA000 byte header, Halo 3's after its 0x4000)
+    first = 0xA000 if reach else 0x4000
+    debug_at, resource_at, tags_at, tags_size = first, first + 0x1000, first + 0x2000, 0x1000
     base = 0x50010000
     page_at = 0x100
     data = bytearray(tags_at + tags_size)
@@ -206,6 +213,8 @@ def made_map(path: Path, reach: bool, string_sets: int):
     put(0, "4sI", b"daeh", 13)
     if not reach:
         put(0x3FFC, "4s", b"toof")
+    elif reach_foot:
+        put(0x9FFC, "4s", b"toof")
     put(0x18, "h", 1)
     data[0xC0:0xC4] = b"made"
     put(0x20, "IIII", 0, debug_at, 0, debug_at)
@@ -251,6 +260,11 @@ def test_reach_map_refused_without_the_switch(reader, tmp_path):
     assert "refused" in run(reader, "open", str(tmp_path) + "/", "made", reach_on=False)
 
 
+def test_reach_map_refused_without_its_foot(reader, tmp_path):
+    made_map(tmp_path / "made.map", reach=True, string_sets=17, reach_foot=False)
+    assert "refused" in run(reader, "open", str(tmp_path) + "/", "made", reach_on=True)
+
+
 def test_reach_map_refused_in_other_builds(plain_reader, tmp_path):
     made_map(tmp_path / "made.map", reach=True, string_sets=17)
     assert "refused" in run(plain_reader, "open", str(tmp_path) + "/", "made", reach_on=True)
@@ -274,12 +288,14 @@ def test_halo3_keeps_its_string_set_limit(reader, tmp_path):
 
 @pytest.mark.parametrize("reach_build,reach_on,reach_map,halo3", [
     (True, True, True, 1),
+    (True, True, "no foot", 0),
     (True, False, True, 0),
     (False, True, True, 0),
     (True, True, False, 1),
     (False, False, False, 1),
 ])
 def test_header_kind(tmp_path, reach_build, reach_on, reach_map, halo3):
-    made_map(tmp_path / "made.map", reach=reach_map, string_sets=17 if reach_map else 1)
+    made_map(tmp_path / "made.map", reach=bool(reach_map), string_sets=17 if reach_map else 1,
+             reach_foot=reach_map is True)
     kind = build_kind(tmp_path, reach_build)
     assert f"halo3 {halo3}" in run(kind, str(tmp_path / "made.map"), reach_on=reach_on)

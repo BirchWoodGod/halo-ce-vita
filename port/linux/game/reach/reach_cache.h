@@ -9,9 +9,11 @@ with HALO_REACH=1 too.
 The format, measured on the player's own MCC files (read in place), with
 the field names of Assembly's published ReachMCC plugins (XboxChaos: their
 format facts only, no code):
-- the header is Halo 3's: 0x4000 bytes, 'head', version 13, every field Halo
-  3 has at the same place (content_map_header.h, h3_cache.c). It has no
-  'foot': the four bytes at 0x3FFC are 0;
+- the header is 0xA000 bytes: 'head', version 13, 'foot' at 0x9FFC (the
+  game's own check, retail MCC haloreach.dll +0xCDB2C, wants both and reads
+  0xA000 bytes). Its first 0x4000 bytes hold every field Halo 3's header has,
+  at the same places (content_map_header.h, h3_cache.c), and the four bytes
+  where Halo 3's 'foot' is, 0x3FFC, are 0;
 - a tag pointer is the address over four, less REACH_POINTER_BIAS: the
   address is (pointer << 2) + REACH_POINTER_BIAS;
 - its maps have 17 string id sets, where Halo 3's have up to 16.
@@ -38,9 +40,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 enum
 {
-	REACH_HEADER_SIZE = 0x4000,
+	REACH_HEADER_SIZE = 0xA000,
 	REACH_CACHE_VERSION = 13,
-	REACH_FOOTER_OFFSET = 0x3FFC,
+	REACH_FOOTER_OFFSET = 0x9FFC,
+	/* (where Halo 3's 'foot' is, and Halo 3's header's size: what Halo 3's readers read) */
+	REACH_HALO3_FOOTER_OFFSET = 0x3FFC,
+	REACH_HALO3_HEADER_SIZE = 0x4000,
 	REACH_POINTER_BIAS = 0x50000000,
 	REACH_STRING_SET_MAXIMUM = 32,
 };
@@ -53,21 +58,29 @@ REACH_INLINE int reach_mode(void)
 	return value && value[0] == '1' && !value[1];
 }
 
-/* whether size bytes of a little-endian header are Reach's: 'head',
-version 13, Halo 3's size and nothing at 0x3FFC (always 0 out of
-reach_mode) */
+REACH_INLINE unsigned long reach_u32le(const unsigned char *at)
+{
+	return at[0] | (at[1] << 8) | ((unsigned long)at[2] << 16) | ((unsigned long)at[3] << 24);
+}
+
+/* whether size bytes of a little-endian header are Reach's (always 0 out
+of reach_mode): 'head', version 13 and nothing at 0x3FFC; and 'foot' at
+0x9FFC where size reaches it (Halo 3's readers read 0x4000 bytes: they ask
+reach_footer_is_reach of the four at 0x9FFC as well) */
 REACH_INLINE int reach_header_is_reach(const unsigned char *header, size_t size)
 {
-	unsigned long signature, version, foot;
-
-	if (!reach_mode() || !header || size < REACH_HEADER_SIZE)
+	if (!reach_mode() || !header || size < REACH_HALO3_HEADER_SIZE)
 		return 0;
-	signature = header[0] | (header[1] << 8) | ((unsigned long)header[2] << 16) | ((unsigned long)header[3] << 24);
-	version = header[4] | (header[5] << 8) | ((unsigned long)header[6] << 16) | ((unsigned long)header[7] << 24);
-	foot = header[REACH_FOOTER_OFFSET] | header[REACH_FOOTER_OFFSET + 1] | header[REACH_FOOTER_OFFSET + 2] |
-		header[REACH_FOOTER_OFFSET + 3];
+	if (size >= REACH_HEADER_SIZE && reach_u32le(header + REACH_FOOTER_OFFSET) != 0x666F6F74UL)
+		return 0;
+	return reach_u32le(header) == 0x68656164UL && reach_u32le(header + 4) == REACH_CACHE_VERSION &&
+		!reach_u32le(header + REACH_HALO3_FOOTER_OFFSET);
+}
 
-	return signature == 0x68656164UL && version == REACH_CACHE_VERSION && !foot;
+/* whether the four bytes at a header's 0x9FFC are Reach's 'foot' */
+REACH_INLINE int reach_footer_is_reach(const unsigned char *foot)
+{
+	return reach_u32le(foot) == 0x666F6F74UL;
 }
 
 #endif

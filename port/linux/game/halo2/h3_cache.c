@@ -399,8 +399,13 @@ H3_ALIGN static boolean file_open(struct h3_file *f, char const *path, unsigned 
 		return TRUE;
 	}
 #ifdef HALO_REACH
-	/* (Reach's: Halo 3's header with no 'foot', reach_cache.h) */
-	f->reach = (boolean)reach_header_is_reach(header, H3_CACHE_HEADER_SIZE);
+	/* (Reach's: Halo 3's header with no 'foot' there, and its own at 0x9FFC: reach_cache.h) */
+	{
+		unsigned char foot[4];
+
+		f->reach = (boolean)(reach_header_is_reach(header, H3_CACHE_HEADER_SIZE) &&
+			file_read_at(f->file, REACH_FOOTER_OFFSET, foot, sizeof(foot)) && reach_footer_is_reach(foot));
+	}
 	f->pointer_bias = f->reach ? REACH_POINTER_BIAS : 0;
 #endif
 	if (le32(header) != H3_HEADER_SIGNATURE ||
