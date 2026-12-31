@@ -18,7 +18,10 @@ published ReachMCC plugins (XboxChaos: format facts only, no code):
   0x14);
 - a vertex is 36 bytes whatever its declaration, three reals first: a
   cluster's (declaration 1) the world's own, an instance's (2) fractions of
-  its compression's bounds when the flags' first bit is set;
+  its compression's bounds when the flags' first bit is set. The texture
+  coordinates at 0x10: a cluster's two halves (16-bit floats), an
+  instance's two 16-bit fractions of its compression's texture bounds (u
+  and v, low and high, at 0x1C);
 - index buffers are 16-bit, lists (3) or strips (5);
 - the structure BSP's clusters are at 0x138 (0x8C each: the mesh at 0x40);
 - its instances are not in the tag: they are in its resource at 0x520,
@@ -66,6 +69,7 @@ enum
 	INSTANCE_SIZE = 0x9C,
 	MAXIMUM_BUFFER_BYTES = 64 * 1024 * 1024,
 	TRIANGLES_PER_CALL = 4096,
+	CORNER_REALS = 5,
 };
 
 /* ---------- structures */
@@ -76,6 +80,7 @@ struct reach_mesh
 	long vertex_count;
 	short declaration;
 	float *positions;        /* three a vertex, as stored */
+	float *coordinates;      /* two a vertex: a cluster's as they are, an instance's fractions */
 	long index_count;
 	long index_type;
 	unsigned short *indices;
@@ -106,6 +111,27 @@ static float real_of(unsigned char const *b)
 
 	memcpy(&f, &w, 4);
 	return f;
+}
+
+/* a 16-bit float (IEEE half) */
+static float half_of(unsigned char const *b)
+{
+	unsigned int h = (unsigned int)(b[0] | (b[1] << 8)), sign = (h >> 15) & 1, exponent = (h >> 10) & 0x1F, mantissa = h & 0x3FF;
+	float value;
+
+	if (!exponent)
+		value = (float)mantissa / 1024.0f / 16384.0f;
+	else if (exponent == 31)
+		value = 0.0f;
+	else
+	{
+		value = 1.0f + (float)mantissa / 1024.0f;
+		while (exponent > 15)
+			value *= 2.0f, exponent--;
+		while (exponent < 15)
+			value *= 0.5f, exponent++;
+	}
+	return sign ? -value : value;
 }
 
 static void why_set(char *why, long why_size, char const *text)
@@ -159,13 +185,29 @@ static void mesh_load(struct reach_geometry *g, long index)
 	}
 	raw = malloc(size);
 	mesh->positions = malloc(12 * (size_t)count);
-	if (!raw || !mesh->positions || !h3_resource_data_read(g->cache, &g->resource, data, size, raw))
+	mesh->coordinates = malloc(8 * (size_t)count);
+	if (!raw || !mesh->positions || !mesh->coordinates || stride < 0x14 ||
+		!h3_resource_data_read(g->cache, &g->resource, data, size, raw))
+	{
 		goto failed;
+	}
 	for (i = 0; i < count; i++)
 	{
-		mesh->positions[3 * i] = real_of(raw + stride * i);
-		mesh->positions[3 * i + 1] = real_of(raw + stride * i + 4);
-		mesh->positions[3 * i + 2] = real_of(raw + stride * i + 8);
+		unsigned char const *v = raw + stride * i;
+
+		mesh->positions[3 * i] = real_of(v);
+		mesh->positions[3 * i + 1] = real_of(v + 4);
+		mesh->positions[3 * i + 2] = real_of(v + 8);
+		if (mesh->declaration == 1)
+		{
+			mesh->coordinates[2 * i] = half_of(v + 0x10);
+			mesh->coordinates[2 * i + 1] = half_of(v + 0x12);
+		}
+		else
+		{
+			mesh->coordinates[2 * i] = (float)(v[0x10] | (v[0x11] << 8)) / 65535.0f;
+			mesh->coordinates[2 * i + 1] = (float)(v[0x12] | (v[0x13] << 8)) / 65535.0f;
+		}
 	}
 	if (raw)
 		free(raw);
@@ -197,16 +239,20 @@ failed:
 		free(raw);
 	if (mesh->positions)
 		free(mesh->positions);
+	if (mesh->coordinates)
+		free(mesh->coordinates);
 	if (mesh->indices)
 		free(mesh->indices);
 	mesh->positions = NULL;
+	mesh->coordinates = NULL;
 	mesh->indices = NULL;
 	mesh->vertex_count = 0;
 }
 
 /* a mesh's triangles given: each point scaled into bounds (NULL: as it
-is), then through transform (NULL: none; scale, forward, left, up,
-position). Its triangles' count, -1 if the mesh has none to draw */
+is; x, y, z, then u, v, each low and high), then through transform (NULL:
+none; scale, forward, left, up, position). Its triangles' count, -1 if the
+mesh has none to draw */
 static long mesh_emit(struct reach_geometry *g, long index, float const *bounds, float const *transform,
 	reach_triangles_proc *proc, void *context)
 {
@@ -262,15 +308,20 @@ static long mesh_emit(struct reach_geometry *g, long index, float const *bounds,
 			for (n = 0; n < 3; n++)
 			{
 				float const *s = mesh->positions + 3 * corner[n];
-				float x = s[0], y = s[1], z = s[2];
-				float *o = g->out + 9 * held + 3 * n;
+				float const *st = mesh->coordinates + 2 * corner[n];
+				float x = s[0], y = s[1], z = s[2], u = st[0], v = st[1];
+				float *o = g->out + CORNER_REALS * (3 * held + n);
 
 				if (bounds)
 				{
 					x = bounds[0] + x * (bounds[1] - bounds[0]);
 					y = bounds[2] + y * (bounds[3] - bounds[2]);
 					z = bounds[4] + z * (bounds[5] - bounds[4]);
+					u = bounds[6] + u * (bounds[7] - bounds[6]);
+					v = bounds[8] + v * (bounds[9] - bounds[8]);
 				}
+				o[3] = u;
+				o[4] = v;
 				if (transform)
 				{
 					float scale = transform[0];
@@ -311,6 +362,8 @@ static void geometry_end(struct reach_geometry *g)
 			free(g->loaded[i].positions);
 		if (g->loaded[i].indices)
 			free(g->loaded[i].indices);
+		if (g->loaded[i].coordinates)
+			free(g->loaded[i].coordinates);
 	}
 	if (g->loaded)
 		free(g->loaded);
@@ -349,7 +402,7 @@ static boolean geometry_begin(struct reach_geometry *g, struct h3_cache *cache, 
 		return FALSE;
 	}
 	g->loaded = calloc((size_t)g->mesh_count, sizeof(*g->loaded));
-	g->out = malloc(sizeof(float) * 9 * TRIANGLES_PER_CALL);
+	g->out = malloc(sizeof(float) * 3 * CORNER_REALS * TRIANGLES_PER_CALL);
 
 	return g->loaded && g->out;
 }
@@ -419,7 +472,7 @@ boolean reach_level_geometry(struct h3_cache *cache, reach_triangles_proc *proc,
 				for (i = 0; i < count; i++)
 				{
 					unsigned char const *e = placed.control + at + INSTANCE_SIZE * (unsigned long)i;
-					float transform[13], bounds[6];
+					float transform[13], bounds[10];
 					long mesh = e[0x34] | (e[0x35] << 8), compression = e[0x38] | (e[0x39] << 8), made;
 					boolean scaled = FALSE;
 					int k;
@@ -432,7 +485,7 @@ boolean reach_level_geometry(struct h3_cache *cache, reach_triangles_proc *proc,
 
 						if (h3_cache_read(cache, g.compression + COMPRESSION_SIZE * (unsigned long)compression, COMPRESSION_SIZE, c) && (c[0] & 1))
 						{
-							for (k = 0; k < 6; k++)
+							for (k = 0; k < 10; k++)
 								bounds[k] = real_of(c + 4 + 4 * k);
 							scaled = TRUE;
 						}

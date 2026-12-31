@@ -28,8 +28,8 @@ struct reach_geometry_stats
 	long instance_triangles;
 };
 
-/* count triangles (nine reals each: three points) of one material (the
-structure BSP's own index) */
+/* count triangles of one material (the structure BSP's own index): fifteen
+reals each, three corners of x, y, z (the world's), u, v (the texture's) */
 typedef void reach_triangles_proc(
 	void *context,
 	float const *triangles,
