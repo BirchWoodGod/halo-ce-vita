@@ -202,7 +202,9 @@ renderers, until they have been checked on phones.
 - Switches for checking a rule against the one before it:
   `HALO_H2_OUTSIDE_COLLISION=0` (objects outside the level's BSP leaves -
   03b's Scarab at the end of its walk - collide only through clusters, as
-  before), `HALO_H2_BOARDING=0`, `HALO_H2_RUN_AIM=0`, `HALO_H2_GRAPH_LIFT=0`.
+  before), `HALO_H2_BOARDING=0`, `HALO_H2_RUN_AIM=0`, `HALO_H2_GRAPH_LIFT=0`,
+  `HALO_H2_SPEC_AIM_SEARCH=0` and `HALO_H2_SPEC_AIM_BEND=0` (aim assist as
+  Halo 1's search and shot, `h2_aim.c`; Halo 2's is the default).
 - The physics props: `HALO_H2_PHYSICS=full|reduced|off`,
   `HALO_PHYSICS_ENGINE=particles` (the particle solver in a build with
   Jolt), `HALO_H2_PHYSICS_LOG=1..3`, and the tests' `@props list`, `@props
