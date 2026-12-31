@@ -388,7 +388,9 @@ in a title, or the account's own roles.
 - Halo 3's unlock bits, never reused: `0x1` the staff chest, `0x2` Recon;
   `0x100` to `0x8000` the pieces held for achievements (Security, Katana,
   Mark V, ODST, Rogue, Scout, Ascetic, Commando), each opening its own
-  piece. Roles (title 0): `0x1` Pro.
+  piece; `0x10000` to `0x80000` Hayabusa's four parts (helmet, left shoulder,
+  right shoulder, body), granted for wearing the Discord server tag. Roles
+  (title 0): `0x1` Pro.
 
 ## Devices
 
