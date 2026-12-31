@@ -26,14 +26,20 @@ in Kirk's Halo 2 decompilation as a map only (our own code):
   of the left hand). On foot nothing holds it inside the weapon's
   deviation cone (Halo CE pins it there); seated it is.
 
-Opt-in for now: HALO_H2_SPEC_AIM_SEARCH=1 and HALO_H2_SPEC_AIM_BEND=1.
-Off (the default) is Halo CE's search (the autoaim pill, bipeds in the
-cone only) with Halo 2's tag angles, and the shot pinned in the deviation
-cone. Measured with the probe's battle rifle at 6 and 10 units, the rule
-lands fewer rounds on a strafing Spartan than the old search (its best
-point is usually the small head target, and the round arrives after the
-target moved), so it stays off until a retail capture says which is
-right. HALO_H2_SPEC_PLAY=0 keeps both off.
+On by default, as on the Xbox. The rule above is Kirk's
+player_find_aim_target @0x1a4900 (the candidates and their order,
+aim_assist_candidate_compare; the scores, aim_assist_candidate_score and
+aim_assist_get_falloff @0x1a4870) and player_adjust_shot_direction
+@0x1a4c00 (the bend; on foot no cone, seated the weapon's outer cone),
+players/aim_assist.cpp. Not here yet: a friendly in the reticle as a
+candidate of no score (it bends nothing, it only colors the reticle) and
+the lock-on and homing weapons' order penalty. The 12-20 probe landed
+fewer battle rifle rounds on a strafing Spartan with this rule than with
+the old search; it is the original's rule, so it is the default.
+HALO_H2_SPEC_AIM_SEARCH=0 and HALO_H2_SPEC_AIM_BEND=0 (or
+HALO_H2_SPEC_PLAY=0, every rule) play the old way: Halo CE's search (the
+autoaim pill, bipeds in the cone only) with Halo 2's tag angles, and the
+shot pinned in the deviation cone.
 Nothing here goes on the wire: each machine finds its own player's target
 as before.
 */
@@ -180,8 +186,8 @@ static void h2_aim_switches(void)
 	if (h2_aim_sw.read)
 		return;
 	h2_aim_sw.read = 1;
-	h2_aim_sw.search = h2_aim_switch("AIM_SEARCH", 0);
-	h2_aim_sw.bend = h2_aim_switch("AIM_BEND", 0);
+	h2_aim_sw.search = h2_aim_switch("AIM_SEARCH", 1);
+	h2_aim_sw.bend = h2_aim_switch("AIM_BEND", 1);
 	h2_aim_sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 }
 
