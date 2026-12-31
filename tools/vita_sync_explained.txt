@@ -30,3 +30,5 @@ line: snprintf(level, sizeof(level), "%s", test + 5);
 line: if (main_globals.saving_map && !tick_overlapped)
 # the bind statics (788a5c40d): the stalled vehicles' bind's comment now says the four binds it calls follow
 line: void h3_vehicle_stall_bind(struct made_bind *bind);  /* h3_vehicle_stall.c: the stalled vehicles' effects */
+# main a7e919116: the HUD buttons' colour is the menus' dim (gray) - the Vita's key-label call takes main's colour as its button call does
+line: ui_overlay_key(label, size, layout_x, layout_y, 0xFFFFFF00U | shade);
