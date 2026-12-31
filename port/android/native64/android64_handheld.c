@@ -29,6 +29,13 @@ Dashboard. In Battery mode the hints ask for power efficiency (Android 15)
 and the heat steps down earlier. The system's own frame rate limit for the
 mode applies as before (game_mode_config.xml).
 
+A second screen (display.second_screen): what the game knows, five times
+a second, for the app to draw on a dual-screen handheld's other panel
+(port/linux/game/second_screen.c, SecondScreen.java).
+
+The first start's picture settings by the GPU, which the app picks
+(GpuPresets.java): written to config.toml on the first frame ever.
+
 STEADY SPEED (tuning.sustained_performance) asks the activity for Android's
 sustained performance mode, where the device has it.
 
@@ -51,9 +58,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <jni.h>
 #include <math.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 /* the platform layer's (port/linux/src/port_config.c) */
@@ -421,6 +431,145 @@ static void heat_second(Uint64 now)
 	}
 }
 
+/* ---------- a second screen (second_screen.c, SecondScreen.java) */
+
+/* port/linux/game/second_screen.c's */
+int second_screen_snapshot(char *text, int size);
+int config_write(const char *name, const char *value);
+
+/* the snapshot, five times a second, while the app shows a second screen
+(it says so every two seconds: "secondScreenShown"); a "mode off" once
+display.second_screen is turned off, so the screen goes back to dark */
+/* the player's pick in the app's question, from the UI thread: an index
+into second_screen_values plus one, 0 for none, written to config.toml on
+the game's thread (config_write is the game thread's) */
+static const char *const second_screen_values[] = { "off", "tracker", "scoreboard", "map", "chat" };
+static atomic_int second_screen_picked;
+
+static void second_screen_frame(Uint64 ms)
+{
+	static Uint64 sent_at, asked_at;
+	static int shown, was_on;
+	static char text[8192];
+	JNIEnv *env;
+	jobject activity;
+	jclass activity_class;
+	jmethodID method = NULL;
+	jstring string;
+	int length;
+
+	{
+		int picked = atomic_exchange(&second_screen_picked, 0);
+
+		if (picked > 0 && picked <= (int)(sizeof(second_screen_values) / sizeof(*second_screen_values)))
+		{
+			config_write("display.second_screen", second_screen_values[picked - 1]);
+			platform_log("second screen: %s, the player's pick", second_screen_values[picked - 1]);
+		}
+	}
+	if (!asked_at || ms - asked_at >= 2000)
+	{
+		shown = activity_call_int("secondScreenShown", 0);
+		asked_at = ms;
+	}
+	if (!shown || (sent_at && ms - sent_at < 200))
+		return;
+	sent_at = ms;
+	length = second_screen_snapshot(text, (int)sizeof(text));
+	if (!length)
+	{
+		if (!was_on)
+			return;
+		snprintf(text, sizeof(text), "mode off\n");
+	}
+	was_on = length > 0;
+	/* (NewStringUTF takes modified UTF-8, with no four-byte sequences: a
+	name's emoji goes as a question mark) */
+	for (char *at = text; *at; at++)
+		if ((unsigned char)*at >= 0xF0)
+		{
+			*at = '?';
+			while ((((unsigned char)at[1]) & 0xC0) == 0x80)
+				memmove(at + 1, at + 2, strlen(at + 2) + 1);
+		}
+	env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	activity = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+	if (!activity)
+		return;
+	activity_class = (*env)->GetObjectClass(env, activity);
+	if (activity_class)
+	{
+		method = (*env)->GetMethodID(env, activity_class, "secondScreen", "(Ljava/lang/String;)V");
+		(*env)->DeleteLocalRef(env, activity_class);
+	}
+	string = method && !(*env)->ExceptionCheck(env) ? (*env)->NewStringUTF(env, text) : NULL;
+	if (string)
+	{
+		(*env)->CallVoidMethod(env, activity, method, string);
+		(*env)->DeleteLocalRef(env, string);
+	}
+	if ((*env)->ExceptionCheck(env))
+		(*env)->ExceptionClear(env);
+	(*env)->DeleteLocalRef(env, activity);
+}
+
+/* the player's pick when the app offers a second screen it has found
+(HaloActivity's offer, once): written to config.toml as the row would */
+JNIEXPORT void JNICALL Java_com_halo_decomp_HaloActivity_nativeSecondScreenChoose(JNIEnv *env, jclass cls,
+	jstring choice)
+{
+	const char *value = choice ? (*env)->GetStringUTFChars(env, choice, NULL) : NULL;
+
+	(void)cls;
+	if (!value)
+		return;
+	for (int index = 0; index < (int)(sizeof(second_screen_values) / sizeof(*second_screen_values)); index++)
+		if (!strcmp(value, second_screen_values[index]))
+			atomic_store(&second_screen_picked, index + 1);
+	(*env)->ReleaseStringUTFChars(env, choice, value);
+}
+
+/* ---------- the first start's picture by the GPU (GpuPresets.java) */
+
+/* first_start_preset.txt, beside config.toml, which the app writes before
+the first start ever: "<setting> <value>" lines, written to config.toml as
+the rows would write them, then the file deleted. Only the two settings
+the app picks */
+static void first_start_preset(void)
+{
+	const char *root = getenv("HALO_DATA_ROOT");
+	char path[1024], line[128];
+	FILE *file;
+
+	if (!root || !*root)
+		return;
+	snprintf(path, sizeof(path), "%s/first_start_preset.txt", root);
+	file = fopen(path, "r");
+	if (!file)
+		return;
+	while (fgets(line, sizeof(line), file))
+	{
+		char *value = strchr(line, ' '), *end;
+
+		if (!value)
+			continue;
+		*value++ = 0;
+		for (end = value; *end && *end != '\n' && *end != '\r'; end++)
+			;
+		*end = 0;
+		if ((!strcmp(line, "display.resolution_limit") && (!strcmp(value, "480") || !strcmp(value, "720") ||
+			!strcmp(value, "900") || !strcmp(value, "1080"))) ||
+			(!strcmp(line, "display.anti_aliasing") && (!strcmp(value, "off") || !strcmp(value, "fxaa") ||
+			!strcmp(value, "msaa2x"))))
+		{
+			config_write(line, value);
+			platform_log("first start: %s = %s, for this device's GPU", line, value);
+		}
+	}
+	fclose(file);
+	remove(path);
+}
+
 /* ---------- each frame */
 
 /* STEADY SPEED, when it changes */
@@ -442,6 +591,8 @@ void android64_handheld_frame(Uint64 waited_ns)
 	static Uint64 second_at, mode_at;
 	Uint64 now = SDL_GetTicksNS(), ms = now / 1000000u;
 
+	if (read_at == (unsigned long)-1)
+		first_start_preset();
 	if (read_at != config_changes())
 	{
 		read_at = config_changes();
@@ -460,6 +611,7 @@ void android64_handheld_frame(Uint64 waited_ns)
 		mode_at = ms;
 	}
 	hints_frame(now, waited_ns);
+	second_screen_frame(ms);
 	if (!second_at || ms - second_at >= 1000)
 	{
 		second_at = ms;

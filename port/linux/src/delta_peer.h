@@ -28,6 +28,7 @@ game state; its limits only make a host take fewer players.
 #ifndef HALO_DELTA_PEER_H
 #define HALO_DELTA_PEER_H
 
+#include "delta_chat_strikes.h"
 #include "delta_wire.h"
 #include "halo_console_features.h"
 
@@ -575,9 +576,11 @@ struct delta_peer_host_chat
 	int has_last;
 	delta_u32 last_fingerprint;
 	delta_u32 last_time;
-	/* its lines refused until then, once it said too much too fast */
+	/* its lines refused until then, once it said too much too fast; and
+	its pauses, which grow with repeat spam (delta_peer_set_chat_grows) */
 	int paused;
 	delta_u32 paused_until;
+	struct delta_chat_strikes strikes;
 	/* CHAT_CONFIG as last sent, and when */
 	int config_sent;
 	struct delta_wire_chat_config config;
@@ -672,6 +675,11 @@ struct delta_peer_card
 struct delta_peer_local
 {
 	delta_u32 capabilities;
+	/* the second capability word (bits 32 to 63: 1 << _delta_capability_2_...)
+	and the title's own features (registry.md, Title features), said in its
+	HELLO and WELCOME; 0 offers none */
+	delta_u32 capabilities_2;
+	delta_u32 title_features;
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	said in its HELLO and WELCOME (docs/modes.md) */
 	delta_u32 modes;
@@ -707,6 +715,8 @@ struct delta_peer_machine
 	/* DELTA_ROSTER_* */
 	unsigned char flags;
 	delta_u32 capabilities;
+	/* (the host's) its agreed second word */
+	delta_u32 capabilities_2;
 	struct delta_platform_key key;
 	struct delta_wire_profile profile;
 	delta_u32 seen_time;
@@ -752,6 +762,9 @@ struct delta_peer_host_peer
 	delta_u32 session;
 	delta_u32 session_time;
 	delta_u32 agreed;
+	/* the agreed second word and title features */
+	delta_u32 agreed_2;
+	delta_u32 title_features_agreed;
 	struct delta_wire_hello hello;
 	int has_profile;
 	struct delta_wire_profile profile;
@@ -903,6 +916,9 @@ struct delta_peer
 	unsigned char machine_index;
 	struct delta_wire_welcome welcome;
 	delta_u32 agreed;
+	/* the agreed second word and title features with the host */
+	delta_u32 agreed_2;
+	delta_u32 title_features_agreed;
 	struct delta_rate host_rate;
 	struct delta_peer_relay host_relay;
 	/* the host's map (MAP), and a number raised each time it changes (0:
@@ -937,6 +953,8 @@ struct delta_peer
 	machine (-1: none) */
 	struct delta_peer_machine machines[DELTA_PEER_MAXIMUM_MACHINES];
 	delta_u32 room_capabilities;
+	/* the room's second capability word */
+	delta_u32 room_capabilities_2;
 	unsigned char room_players;
 	signed char player_machines[DELTA_PEER_MAXIMUM_PLAYERS];
 
@@ -958,6 +976,9 @@ struct delta_peer
 	unsigned char chat_flags;
 	/* (milliseconds a machine's chat pauses past the rate; 0: none) */
 	delta_u32 chat_cooldown;
+	/* each pause twice the last within a quiet stretch, and long lines
+	counting for two (delta_chat_strikes.h; off unless set) */
+	int chat_grows;
 	int chat_dirty;
 	unsigned char chat_muted[DELTA_PEER_MAXIMUM_MACHINES];
 	delta_u32 chat_mute_until[DELTA_PEER_MAXIMUM_MACHINES];
@@ -1132,6 +1153,13 @@ int delta_peer_machine_lacks(const struct delta_peer *peer, delta_u32 now, int m
 machine is not the host, the machine has no session, or its build said none:
 docs/modes.md) */
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index);
+/* the second capability word (docs/delta/peer.md, The second capability
+word): the one a machine agreed with the host (a host's, by machine; a
+client's with its host, any machine_index), the room's, and the title
+features agreed the same way (0: none, or a build before them) */
+delta_u32 delta_peer_agreed_2(const struct delta_peer *peer, int machine_index);
+delta_u32 delta_peer_room_capabilities_2(const struct delta_peer *peer);
+delta_u32 delta_peer_title_features_agreed(const struct delta_peer *peer, int machine_index);
 /* (the host's) the players a machine's HELLO said it may play with (1 to 4;
 0 while this machine is not the host, the machine has no session, or its
 build said none) */
@@ -1232,6 +1260,9 @@ void delta_peer_set_chat_mode(struct delta_peer *peer, int mode, int flags);
 (past DELTA_PEER_CHAT_SAY_RATE and _BURST): its lines refused, CHAT_REFUSED
 saying how long; 0: each line past the rate refused alone */
 void delta_peer_set_chat_cooldown(struct delta_peer *peer, int seconds);
+/* (the host) whether each pause past the cooldown is twice the last within
+a quiet stretch, and a long line counts for two (delta_chat_strikes.h) */
+void delta_peer_set_chat_grows(struct delta_peer *peer, int grows);
 /* (host) a machine's lines not relayed: for minutes (0: until it leaves
 the game), or relayed again (mute 0) */
 void delta_peer_chat_mute(struct delta_peer *peer, delta_u32 now, int machine_index, int mute, int minutes);
@@ -1613,6 +1644,10 @@ it is no grant of that player's, on Delta, by the home network's keys */
 int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer);
 int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
 	const unsigned char *issuer_data);
+/* a local player's own plate in a title (0 to 7) from its grant, checked
+against the home network's root keys with no game (the menus': Halo 2's
+access level for its playlists); -1 with no grant that checks */
+int delta_peer_game_local_plate(int local_player, int title);
 /* armor unlocks (port/linux/src/armor_unlock_rules.h): whether a player
 proves staff, an account mark on a certificate of the home network checked
 against its root keys (own: this machine's local_player, from its own
@@ -1626,6 +1661,17 @@ certificate, for the account its Halo profile proves as, checked against
 the home network's root keys (offline too): 1 with its unlock and role bits,
 0 none */
 int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles);
+/* ... the same grant's record and its issuer's certificate as they came
+(IDENTITY_GRANT_SIZE and IDENTITY_ISSUER_SIZE bytes), for a joiner to tell
+its host: 1, or 0 none */
+int delta_peer_game_local_grant_record(int local_player, int title, unsigned char *grant_data, unsigned char *issuer_data);
+/* ... and the host's check of a grant a machine's player told it (Halo 3's
+joiners: h2_nameplate.c's kind 58, direction 2): the issuer by the home
+network's root keys, the grant by the issuer, in date, for the title and
+for the account the player's checked card proves (bound in an internet
+game, as the account marks are): 1 with its unlock bits, 0 none */
+int delta_peer_game_player_grant(int machine_index, int local_player, int title, const unsigned char *grant_data,
+	const unsigned char *issuer_data, unsigned long *unlocks);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time

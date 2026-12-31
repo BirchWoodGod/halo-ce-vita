@@ -20,7 +20,13 @@ SPDX-License-Identifier: MIT
 #include <stdlib.h>
 #include <string.h>
 
+/* (the test tool's build, steam_content_live.c, names its own: never the
+game's entry) */
+#ifdef SC_SECRET_SERVICE
+#define SERVICE SC_SECRET_SERVICE
+#else
 #define SERVICE "Chupathingy Steam link"
+#endif
 
 /* (each system's own store below, under these names; the program's own,
 steam_content_host's secret_*, goes ahead of it where the program gives one) */

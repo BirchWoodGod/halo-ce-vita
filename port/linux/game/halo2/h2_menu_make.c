@@ -397,14 +397,56 @@ char *realpath(char const *path, char *resolved);
 #endif
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 
-/* the player's h2_fonts folder (HALO_H2_FONTS, Halo 2's own folder's, else beside the maps folder
-the main menu's map is in - the file it links to, a test's maps folder's
-links): FALSE if not found */
+/* the player's h2_fonts folder (HALO_H2_FONTS; the Xbox disc's fonts folder
+in the maps folder of the map being made, as retail reads it - Kirk's Halo 2
+decompilation, font_loading.cpp: fonts_get_source_directory, d:\\maps\\fonts\;
+Halo 2's own folder's; else beside the maps folder the main menu's map is
+in - the file it links to, a test's maps folder's links): FALSE if not
+found */
+/* (Halo 2's own folder's fonts, where Setup sends MCC's: d:\\halo2\\h2_fonts,
+as h2_font.c. FALSE: none there) */
+H2_ALIGN static boolean h2m_own_fonts_directory(char *out, long out_size)
+{
+	char host[1024], resolved[1024];
+	FILE *file;
+
+	host[0] = 0;
+	platform_translate_path("d:\\halo2\\h2_fonts", host, sizeof(host));
+	if (!host[0])
+		return FALSE;
+	snprintf(resolved, sizeof(resolved), "%s/font_table.txt", host);
+	if ((file = fopen(resolved, "rb")) != NULL)
+	{
+		fclose(file);
+		snprintf(out, (size_t)out_size, "%s", host);
+		return TRUE;
+	}
+	/* (the Vita's insider app: its own folder has no font, the stable app's - where
+	Setup sends it - is only read, HALO_READ_FALLBACK) */
+	{
+		extern int xbox_files_read_fallback_directory(const char *host_directory, char *out, unsigned long out_size);
+		char other[1024];
+
+		if (xbox_files_read_fallback_directory(host, other, sizeof(other)))
+		{
+			snprintf(resolved, sizeof(resolved), "%s/font_table.txt", other);
+			if ((file = fopen(resolved, "rb")) != NULL)
+			{
+				fclose(file);
+				snprintf(out, (size_t)out_size, "%s", other);
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
 H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long out_size)
 {
 	char const *override = getenv("HALO_H2_FONTS");
 	char guest[600], host[1024], resolved[1024];
 	char *slash;
+	boolean maps_folder = FALSE;
 	FILE *file;
 
 	if (override && *override)
@@ -412,40 +454,10 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 		snprintf(out, (size_t)out_size, "%s", override);
 		return TRUE;
 	}
-	/* (Halo 2's own folder's first, d:\\halo2\\h2_fonts, as h2_font.c) */
-	host[0] = 0;
-	platform_translate_path("d:\\halo2\\h2_fonts", host, sizeof(host));
-	if (host[0])
-	{
-		snprintf(resolved, sizeof(resolved), "%s/font_table.txt", host);
-		if ((file = fopen(resolved, "rb")) != NULL)
-		{
-			fclose(file);
-			snprintf(out, (size_t)out_size, "%s", host);
-			return TRUE;
-		}
-		/* (the Vita's insider app: its own folder has no font, the stable app's - where
-		Setup sends it - is only read, HALO_READ_FALLBACK) */
-		{
-			extern int xbox_files_read_fallback_directory(const char *host_directory, char *out, unsigned long out_size);
-			char other[1024];
-
-			if (xbox_files_read_fallback_directory(host, other, sizeof(other)))
-			{
-				snprintf(resolved, sizeof(resolved), "%s/font_table.txt", other);
-				if ((file = fopen(resolved, "rb")) != NULL)
-				{
-					fclose(file);
-					snprintf(out, (size_t)out_size, "%s", other);
-					return TRUE;
-				}
-			}
-		}
-	}
 	/* (the folder of the map being made - no Halo 2 level may have been
-loaded yet: a join's lobby made first) */
+	loaded yet: a join's lobby made first) */
 	/* (an MCC Workshop item's map: MCC's own folder's, its main menu's -
-an item ships no fonts) */
+	an item ships no fonts) */
 	if (h2_cache_is_workshop(build->cache))
 		snprintf(guest, sizeof(guest), "%smainmenu.map", h2_maps_directory_of("mainmenu"));
 	else
@@ -457,25 +469,33 @@ an item ships no fonts) */
 	}
 	host[0] = 0;
 	platform_translate_path(guest, host, sizeof(host));
-	if (!host[0])
-		return FALSE;
-	snprintf(resolved, sizeof(resolved), "%s", host);
-	/* (a maps folder that is a link to MCC's: the fonts beside the real one) */
-#if defined(__linux__) || defined(__APPLE__)
+	if (host[0])
 	{
-		char real[1024];
+		snprintf(resolved, sizeof(resolved), "%s", host);
+		/* (a maps folder that is a link to MCC's: the fonts beside the real one) */
+#if defined(__linux__) || defined(__APPLE__)
+		{
+			char real[1024];
 
-		if (realpath(host, real))
-			snprintf(resolved, sizeof(resolved), "%s", real);
-	}
+			if (realpath(host, real))
+				snprintf(resolved, sizeof(resolved), "%s", real);
+		}
 #endif
-	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
-		return FALSE;
-	*slash = 0;
-	/* (the Xbox's: the disc's fonts folder in the maps folder - h2_map_source.h) */
-	if (h2_map_source_fonts_folder(resolved, out, out_size))
+		if ((slash = strrchr(resolved, '/')) != NULL || (slash = strrchr(resolved, '\\')) != NULL)
+		{
+			*slash = 0;
+			maps_folder = TRUE;
+		}
+	}
+	/* (the Xbox's maps: their disc's own fonts first, h2_map_source.h. MCC's
+	h2_fonts in Halo 2's folder are another size, so the Xbox's menus drawn
+	with them lost words that no longer fit their boxes: AVAILABLE GAMES'
+	game names) */
+	if (maps_folder && h2_map_source_fonts_folder(resolved, out, out_size))
 		return TRUE;
-	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
+	if (h2m_own_fonts_directory(out, out_size))
+		return TRUE;
+	if (!maps_folder || (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\'))))
 		return FALSE;
 	*slash = 0;
 	snprintf(out, (size_t)out_size, "%s/h2_fonts", resolved);

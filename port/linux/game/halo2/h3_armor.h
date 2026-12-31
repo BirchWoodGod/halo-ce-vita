@@ -15,9 +15,16 @@ proves on Delta.
 player (0 to 3), or a machine's player (the host's check of a joiner) */
 unsigned h3_armor_proofs_local(short local_player_index);
 unsigned h3_armor_proofs_player(long machine_index, short controller);
+/* (the host's) the Halo 3 grant (CGRT) and its issuer's certificate (CISS)
+a joiner's player told it (h2_nameplate.c), kept for its checks until told
+again; an all-zero grant, or NULL, takes it back. Forgotten, every machine's,
+when this machine hosts no game */
+void h3_armor_grant_told(long machine_index, short controller, void const *grant, void const *issuer);
+void h3_armor_grants_forget(void);
 
-/* whether a player who proves proofs may wear a model's piece */
-boolean h3_armor_open(int model, char const *permutation, unsigned proofs);
+/* whether a player who proves proofs may wear a model's piece on a part (h3_appearance.h's order: helmet, left
+shoulder, right shoulder, chest) */
+boolean h3_armor_open(int model, short part, char const *permutation, unsigned proofs);
 
 /* an appearance's pieces the proofs don't open put back to "base": TRUE if
 one was (said with HALO_H3_ARMOR_LOG, who for the log) */

@@ -28,16 +28,19 @@ enum
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags and tables - everything of a made level
 	but the modules below, which have versions of their own) */
-	H3_LEVEL_MAKE_VERSION = 34,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
+	H3_LEVEL_MAKE_VERSION = 37,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
 	30: a round's impact effects by Halo 3's material chain, the water's its crossing's; 31-33: the PS Vita's
 	make - its pixel pack, tag image and bind -, which lives in warthog-vita. Numbers never go back, so main kept 33 with
 	the make of 30; 34: the sky dome's bake - its self-illumination, its light probe's light, the triangles under its
-	rim -, the Vita's make with it) */
+	rim -, the Vita's make with it; 35: a halogram's still plasma, Hugetowers' shield dome; 36: a single-cluster
+	level's surfaces past a frame's budget ordered broad ones first, Koi Swamp; 37: the bots' navigation takes a short
+	steep face only under a floor, h3_level_nav.inc) */
 	/* A made level's modules (h3_level.c's "the made level's modules"): each one's key is the source map's, the
 	settings', its own version's and the keys of the modules it is made from, so a change to one maker is a new
 	version of that module alone and of the modules made from it - a level made before is taken but for those.
 	Raise the version of the module whose maker changed what it makes: */
-	H3_LEVEL_BSP_VERSION = 1,       /* the BSP's bytes (bsp_write: collision, navigation, surfaces, clusters) */
+	H3_LEVEL_BSP_VERSION = 2,       /* the BSP's bytes (bsp_write: collision, navigation, surfaces, clusters; 2: the
+	make's 36 and 37, the surfaces' order and the bots' navigation) */
 	H3_LEVEL_BITMAPS_VERSION = 1,   /* the bitmaps' maker: the pixel pack's plain bitmaps, the read's made ones */
 	H3_LEVEL_LIGHT_VERSION = 1,     /* the light: the bake, the exposure, the lit blends, the lightmaps */
 	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */

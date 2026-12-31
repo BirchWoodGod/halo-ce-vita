@@ -25,7 +25,7 @@ To keep your address private, set `host_public = false` under `[network]` in `co
 
 ## Games you join
 
-Your service record is on [stats.chupathingy.org](https://stats.chupathingy.org), found by your name. Games you join count even when the host doesn't run Chupathingy: when an online game you joined ends, the game sends stats.chupathingy.org the scoreboard as your game saw it (your own line in full; everyone else's name, team, place, score, kills and deaths) with your player ID. Your copy also confirms your line in the host's report, which puts the game on your profile. To turn both off for games you join, set `report_joined_games = false` under `[network]` in `config.toml`.
+Your service record is on [stats.chupathingy.org](https://stats.chupathingy.org), found by your name. Games you join count even when the host doesn't run Chupathingy: when an online game you joined ends, the game sends stats.chupathingy.org the scoreboard as your game saw it (your own line in full; everyone else's name, team, place, score, kills and deaths) with your player ID. A host you joined by its address is named only by a one-way hash of that address, never the address. Your copy also confirms your line in the host's report, which puts the game on your profile. To turn both off for games you join, set `report_joined_games = false` under `[network]` in `config.toml`.
 
 On a console linked to a Delta profile, the game also claims your own line after each online game, hosted or joined: your name, team, score, kills and deaths, the game's name, map and length, signed by the console. That puts the game on your profile. `report_joined_games = false` turns this off as well.
 
@@ -33,7 +33,9 @@ If your Halo profile plays as a guest, your line is never claimed and your copy 
 
 ## Your verified name in games
 
-If your copy is linked to a Delta profile and you share it (SHARE MY PROFILE under Delta Profile > Privacy, or `share_profile`; off by default), you play under your profile's name, and other Delta players in the game see you as verified (with a small Delta mark on the scoreboard, unless they turned the mark off). To check that, your game sends the host your device certificate, and the host passes it to every Delta player in the game. It holds your account's player ID, your device's ID and its public key, your platform and your name. It never holds your address or any secret. OpenCE players see only your game name. To stop it, turn off sharing your profile.
+If your copy is signed in to a Delta profile, you play under your profile's name, and other Delta players in the game see you as verified (with a small Delta mark on the scoreboard, unless they turned the mark off), with your plate, the looks your profile unlocked and your badges. To check that, your game sends the host your device certificate, and the host passes it to every Delta player in the game. It holds your account's player ID, your device's ID and its public key, your platform and your name. It never holds your address or any secret. Your game also sends them your copy's player ID, so their games can show your profile's public card (your badges, emblem and clan tag). OpenCE players see only your game name. To stop it, sign out of Delta on this device, or play as a guest Halo profile.
+
+SHARE MY PROFILE (Delta Profile > Privacy) is whether your profile page and service record on the site are public. It's the site's "Public service record" switch, on unless you turn it off. Off: other people don't see your record on the site, and other players' games get no public card for you (your badges, emblem and clan tag); your verified name, plate and unlocks still show in games.
 
 ## Showing that you're playing
 

@@ -203,6 +203,7 @@ static struct
 	struct h3_net_game game;
 	boolean game_set;           /* (the host's map and game set on its server) */
 	boolean player_added;       /* (this machine's player in the lobby) */
+	unsigned controllers_added; /* (the controllers 2 to 4 whose players are in it too: bit n controller n + 1) */
 	unsigned long since;        /* (the lobby's start, ms) */
 	/* the connection the lobby plays under (the server's, the client's), set
 	local while the front end's level loads after a game */
@@ -451,20 +452,22 @@ boolean h3_net_start(void)
 	if (!h3n.game_set)
 		game_apply();
 	if (!h3n.player_added)
-	{
 		h3n.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
-		/* (a mission hosted from the campaign lobby: the controllers joined there play too, split screen on this machine -
-		h3_coop.c) */
-		if (h3n.player_added && h3n.game.coop)
-		{
-			unsigned h3_coop_lobby_controllers(void);
-			unsigned joined = h3_coop_lobby_controllers();
-			short controller;
+	/* (a mission hosted from the campaign lobby, or a custom game from its lobby: the controllers joined there play too,
+	split screen on this machine - h3_coop.c. Added here, at START GAME, each once: the lobby's own update has put the
+	host's player in a second after it was hosted, so they can't wait for that one) */
+	if (h3n.player_added)
+	{
+		unsigned joined = h3_coop_lobby_controllers();
+		short controller;
 
-			for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+		for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+		{
+			if ((joined & (1u << controller)) && !(h3n.controllers_added & (1u << controller)) &&
+				network_game_client_add_player(global_network_game_client_get(), controller))
 			{
-				if ((joined & (1u << controller)) && network_game_client_add_player(global_network_game_client_get(), controller))
-					platform_log("h3 net: controller %d's player added (split screen on this machine)", (int)controller + 1);
+				h3n.controllers_added |= 1u << controller;
+				platform_log("h3 net: controller %d's player added (split screen on this machine)", (int)controller + 1);
 			}
 		}
 	}
@@ -1257,6 +1260,10 @@ static struct network_game *lobby_game(void)
 	return network_game_client_get_game(client);
 }
 
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+boolean profile_names_player(long player_index, wchar_t *name, long size);
+#endif
+
 short h3_net_lobby_most(boolean coop)
 {
 	struct network_game const *game = lobby_game();
@@ -1264,8 +1271,21 @@ short h3_net_lobby_most(boolean coop)
 
 	if (coop)
 		return H3_COOP_MAXIMUM_PLAYERS;
-	if (game && game->maximum_players > 0 && game->maximum_players < most)
+	if (!game || game->maximum_players <= 0)
+		return most;
+	/* (a game's own most below the slots every game has (HALO_PORT_MAXIMUM_NETWORK_PLAYERS) - a server's, as its host
+	set it, past 16 too -; the slots themselves are a game that set none: a Halo 3 lobby's 16 while it holds no more) */
+	if (game->maximum_players < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 		most = (short)game->maximum_players;
+	else
+	{
+		long slot, players = 0;
+
+		for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+			players += network_player_is_valid(&game->players[slot]) ? 1 : 0;
+		if (players > most)
+			most = (short)game->maximum_players;
+	}
 	return most;
 }
 
@@ -1287,7 +1307,7 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		if (!network_player_is_valid(player))
 			continue;
 		memset(row, 0, sizeof(*row));
-		for (c = 0; c < 12 && player->name[c]; c++)
+		for (c = 0; c < (long)NUMBEROF(player->name) && player->name[c]; c++)
 			row->name[c] = player->name[c];
 		row->name[c] = 0;
 		row->team = game->variant.universal_variant.teams ? player->team_index : (char)NONE;
@@ -1296,6 +1316,17 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		row->host = player->machine_index == 0;
 		row->machine = (short)player->machine_index;
 		row->controller = (short)player->controller_index;
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+		/* (a verified Delta profile's row: the name it shows by, with its clan's tag where its card shows one -
+		"[BGB] Tucker" -, as Halo 1's and Halo 2's lobbies name it: profile_names.c) */
+		if (!row->bot)
+		{
+			wchar_t shown[NUMBEROF(row->name)];
+
+			if (profile_names_player(slot, shown, NUMBEROF(shown)))
+				memcpy(row->name, shown, sizeof(row->name));
+		}
+#endif
 		count++;
 	}
 	return count;

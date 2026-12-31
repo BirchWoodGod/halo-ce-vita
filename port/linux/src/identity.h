@@ -215,6 +215,14 @@ issued in its time and in date (IDENTITY_OK) */
 int identity_parse_grant(const unsigned char *data, int size, struct identity_grant *grant);
 int identity_check_grant(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	unsigned long now, struct identity_grant *grant);
+/* an account grant another machine sent with its issuer's certificate (a
+joiner's, to its host): the issuer signed by one of the root keys and in
+date, the grant signed by that issuer, in date, for the title and naming the
+account the player proved (IDENTITY_OK); IDENTITY_NOT_MINE for another
+title's or account's. A grant is never taken on the sender's word */
+int identity_check_account_grant(const unsigned char *grant_data, const unsigned char *issuer_data,
+	const unsigned char (*roots)[IDENTITY_KEY_SIZE], int root_count, unsigned long now, int title,
+	const unsigned char *account, struct identity_grant *grant);
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked);
 int identity_check_revoked(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	struct identity_revoked *revoked);
@@ -372,6 +380,10 @@ refreshed refresh_after seconds from now (the site's answer; 0: at half
 its life) */
 void identity_have_certificate(struct identity_state *state, const struct identity_device *device,
 	unsigned long refresh_after, unsigned long now);
+/* the saved certificate taken at start: refreshed now when it was issued
+over an hour ago, so the account's grants, plates and marks given since
+(they ride with each certificate) are in this run, not days later */
+void identity_saved_certificate_taken(struct identity_state *state, unsigned long now);
 /* how an identity path answered (status 0: none), and the state updated */
 int identity_answered(struct identity_state *state, int status, const char *response, unsigned long now);
 /* a token to send now, copied to token: 1; 0 to send the key */

@@ -309,7 +309,7 @@ int mcc_scripts_prepare(struct mcc_runtime *runtime)
     struct hs_syntax_node *nodes;
     char const *strings;
     long i, missing = 0;
-    short developer=NONE, score=NONE, speed=NONE, scratch[6]={NONE,NONE,NONE,NONE,NONE,NONE};
+    short developer=NONE, score=NONE, speed=NONE, breadcrumbs=NONE, scratch[6]={NONE,NONE,NONE,NONE,NONE,NONE};
     long scratch_strings=NONE;
     static char const scratch_names[6][17]={"__mcc_scratch_f0","__mcc_scratch_f1",
         "__mcc_scratch_f2","__mcc_scratch_f3","__mcc_scratch_f4","__mcc_scratch_f5"};
@@ -345,12 +345,11 @@ int mcc_scripts_prepare(struct mcc_runtime *runtime)
             if (!csstrcasecmp(name,"set")) {
                 struct hs_syntax_node *target = datum_try_and_get(syntax,nodes[child].next_node_index);
                 char const *target_name=target ? mcc_script_string(strings,scenario->hs_string_constants.size,target->string_offset) : NULL;
-                if (target && (target->flags&5)==5 && target_name && (!csstrcasecmp(target_name,"object_prediction") ||
-                    !csstrcasecmp(target_name,"breadcrumbs_navpoints_enabled_override"))) {
+                if (target && (target->flags&5)==5 && target_name && !csstrcasecmp(target_name,"object_prediction")) {
                     struct hs_syntax_node *value=datum_try_and_get(syntax,target->next_node_index);
-                    /* Prediction and MCC breadcrumb availability are always
-                     * enabled. A literal enable agrees with those policies;
-                     * never discard a disable request or computed value. */
+                    /* Prediction is always enabled. A literal enable agrees
+                     * with that policy; never discard a disable request or
+                     * computed value. */
                     if (value && (value->flags&7)==1 && value->type==_hs_type_boolean &&
                         value->constant_type==_hs_type_boolean && value->boolean_value && value->next_node_index==NONE) {
                         if (!mcc_boolean_result(node,TRUE)) return FALSE;
@@ -379,9 +378,23 @@ int mcc_scripts_prepare(struct mcc_runtime *runtime)
         } else if ((node->flags & 5) == 5 && ((uint16_t)node->data & 0x8000)) {
             name = mcc_script_string(strings, scenario->hs_string_constants.size, node->string_offset);
             if (!name) return FALSE;
-            if (!csstrcasecmp(name,"object_prediction") || !csstrcasecmp(name,"breadcrumbs_navpoints_enabled_override")) {
+            if (!csstrcasecmp(name,"object_prediction")) {
                 if (node->type!=_hs_type_boolean) return FALSE;
                 node->flags&=~4;node->constant_type=_hs_type_boolean;node->data=TRUE;continue;
+            }
+            /* MCC's map override for its improved nav points: a map-local
+             * boolean, false until the map sets it, read by
+             * breadcrumbs_nav_points_active (mcc_campaign.c) */
+            if (!csstrcasecmp(name,"breadcrumbs_navpoints_enabled_override")) {
+                if (node->type!=_hs_type_boolean) return FALSE;
+                if (breadcrumbs==NONE) breadcrumbs=mcc_local_global(runtime,scenario,syntax,
+                    "breadcrumbs_navpoints_enabled_override",_hs_type_boolean);
+                if (breadcrumbs==NONE) {
+                    error(_error_silent,"mcc: no scenario storage for breadcrumbs_navpoints_enabled_override");
+                    return FALSE;
+                }
+                node->data=breadcrumbs;
+                continue;
             }
             /* (MCC's skulls, debug_ice_cream_flavor_status_*, are engine
              * globals like MCC's, found by name below: mcc_skulls.c) */

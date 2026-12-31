@@ -81,6 +81,7 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "h3_frame.h"
 #include "halo2_mode.h"
+#include "h2_make_state.h"
 
 /* (h3_level.c) whether levels are made as the Vita makes them */
 boolean h3_level_vita_make(void);
@@ -106,6 +107,8 @@ h3_menu_effects.inc sets it around them; under 0: none) */
 float halo_h3_screen_quad_depth = -1.0f;
 
 static struct h3_frame_level frame_level;
+/* (the level's make writes it, h3_level.c: a kept level brings it back, h2_make_state.h) */
+H2_MAKE_STATE(frame_level);
 
 /* a camera fx that does not auto-adjust (the main menu's, its range 0..3) is shown this far under its
 range's top - measured against Xenia's frames of the menu: h3_frame_render */
@@ -648,6 +651,8 @@ static struct
 		real_vector3d forward;      /* (the way its place faced when it started; zero: none) */
 	} playing[H3_SCREEN_EFFECTS_PLAYING];
 } screen_effects;
+/* (the level's: read at its make, h3_effects.inc - a kept level brings them back, h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(screen_effects, effects, count);
 
 void h3_screen_effects_clear(void)
 {

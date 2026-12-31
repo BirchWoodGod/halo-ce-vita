@@ -66,10 +66,14 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_make_state.h"
 #include "h3_coop.h"
 #include "h3_cache.h"
+#ifdef HALO_REACH
+#include "../reach/reach_level.h"
+#endif
 #include "h3_x360.h"
 #include "h2_level.h"
 #include "h3_sandbox.h"
 #include "h3_forge.h"
+#include "h3_map_variant.h"
 #include "h3_frame.h"
 #include "../halo3/h3_sky_cards.h"
 #include "h3_object_light.h"
@@ -155,6 +159,8 @@ An ODST map is known by its tag groups (achievements, 'achi'; AI globals,
 'aigl': Halo 3 has neither). HALO_H3_ODST=0: read as Halo 3 (the level
 refused, as before) */
 static boolean h3_odst;
+/* (the level last made: a multiplayer level of Halo 3's, kept - h3_level_direct_keep_save) */
+static boolean keep_made_multiplayer;
 /* (an Xbox 360 map, h3_x360.h: its resources' page data big-endian, swapped
 as it arrives) */
 static boolean h3_x360;
@@ -5364,6 +5370,9 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 /* Halo 3's team colours (the multiplayer globals'), read with the level: h3_level.h */
 float h3_level_team_colours[8][3];
 int h3_level_team_colour_count;
+/* (a dedicated server's kept level brings them back: h2_make_state.h) */
+H2_MAKE_STATE(h3_level_team_colours);
+H2_MAKE_STATE(h3_level_team_colour_count);
 
 /* the light an opaque cook-torrance (1) or two-lobe phong (2) material's AREA specular gives back, as
 a share of the light that falls on it - Halo 3 evaluates the level's lightprobe about the mirror direction (the
@@ -6905,6 +6914,58 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 					platform_log("h3 level: %s: lit at its edge (%.5f %.5f %.5f, power %.2f)", name, s->rim[0], s->rim[1], s->rim[2], power[0]);
 				}
 			}
+		}
+	}
+	/* An additive halogram whose self-illumination is plasma (option 3) and whose look no object function drives,
+	with no base map of its own and an edge fade whose centre is dim - Hugetowers' Covenant shield dome,
+	cov_shield_dome_inner1, _outer1 and _domecap (options 2 3 1 1 0 2 1 0: albedo a constant colour, plasma, overlay
+	additive detail, edge fade; intensity 6, 12 and 11; edge fade centre tint 0.12 0.13 0.15). The full-shield rule
+	above takes only a plasma its shield drives, so the dome fell to the overlay rule below and was drawn as its grid
+	alone, a faint veil. Drawn now as its plasma over its alpha mask (bitmap_plasma: the tag's colours times its
+	intensity, a still moment), added, times that centre tint, as the overlay rule dims its grid (inferred from the
+	tint's name, not confirmed against the game). Its outline layers (_outline, intensity 0) have no plasma and keep
+	the tinted grid. Only a halogram whose centre tint is below 1 is taken: every stock map's halogram drawn by the
+	overlay rule has 1 (the teleporters' plasma, intensity 0, among them), so stock maps are unchanged.
+	HALO_H3_HALOGRAM_STILL_PLASMA=0: as before */
+	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
+		template_option(build, template_tag, 1) == 3 && template_option(build, template_tag, 6) == 1 &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
+		env_float("HALO_H3_HALOGRAM_STILL_PLASMA", 1.0f) != 0.0f)
+	{
+		float mask_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, sum = 0.0f;
+		long mask = shader_texture(build, postprocess, template_tag, "alpha_mask_map", mask_scale);
+		long product = NONE;
+		int j, c;
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		for (j = 0; j < 3; j++)
+			if (shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour))
+				sum += colour[0] + colour[1] + colour[2];
+		if (shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre) &&
+			centre[0] >= 0.0f && centre[1] >= 0.0f && centre[2] >= 0.0f && centre[0] + centre[1] + centre[2] < 3.0f &&
+			intensity[0] > 0.0f && sum * intensity[0] > 0.01f && mask != NONE && bitmap_is_real(build, mask))
+		{
+			product = bitmap_plasma(build, postprocess, template_tag, mask, mask_scale);
+		}
+		if (product != NONE)
+		{
+			for (j = 0; j < 3; j++)
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].plasma_colours[j][c] *= centre[c] < 1.0f ? centre[c] : 1.0f;
+			s = &build->shaders[build->shader_count];
+			s->bitmap = product;
+			base_tag = mask;
+			base_scale[0] = mask_scale[0];
+			base_scale[1] = mask_scale[1];
+			detail_tag = NONE;
+			platform_log("h3 level: %s: a still plasma halogram (%s, intensity %.2f; medium %.3f %.3f %.3f, wide %.3f %.3f %.3f, "
+				"sharp %.3f %.3f %.3f after the centre tint %.2f)", name, tag_short_name(h3_cache_tag_name(cache, mask)), intensity[0],
+				build->bitmaps[product].plasma_colours[0][0], build->bitmaps[product].plasma_colours[0][1],
+				build->bitmaps[product].plasma_colours[0][2], build->bitmaps[product].plasma_colours[1][0],
+				build->bitmaps[product].plasma_colours[1][1], build->bitmaps[product].plasma_colours[1][2],
+				build->bitmaps[product].plasma_colours[2][0], build->bitmaps[product].plasma_colours[2][1],
+				build->bitmaps[product].plasma_colours[2][2], centre[0]);
 		}
 	}
 	/* an additive halogram of a constant albedo seen through its own alpha mask and overlay - Construct's
@@ -13648,6 +13709,31 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			if (s[k].last)
 				s[k].center = 1.0e7f + sqrtf(0.25f * (s[k].bounds[0] + s[k].bounds[3]) * (s[k].bounds[0] + s[k].bounds[3]) +
 					0.25f * (s[k].bounds[1] + s[k].bounds[4]) * (s[k].bounds[1] + s[k].bounds[4]));
+		}
+		/* Koi Swamp (#4544) has one cluster. The far end of the map used up
+		the frame's surface list before the floor above the jade statue.
+		Rank contiguous groups by mean bounding box area so broad surfaces
+		draw first without scattering each material across many draws. */
+		if (s && !build->menu_level && build->cluster_count == 1 && n > HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		{
+			enum { GROUP_SIZE = 8 * MAXIMUM_SUBCLUSTER_SURFACES };
+
+			for (k = 0; k < n; k += GROUP_SIZE)
+			{
+				long j, end = n - k < GROUP_SIZE ? n : k + GROUP_SIZE;
+				float area = 0.0f;
+
+				for (j = k; j < end; j++)
+				{
+					float const *b = s[j].bounds;
+					float x = b[3] - b[0], y = b[4] - b[1], z = b[5] - b[2];
+
+					area += x * y + y * z + z * x;
+				}
+				area /= (float)(end - k);
+				for (j = k; j < end; j++)
+					s[j].center = isfinite(area) ? -area : 0.0f;
+			}
 		}
 		if (n && s)
 			qsort(s, n, sizeof(*s), surface_ref_compare);
@@ -30147,6 +30233,8 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
 	/* (... and the object name its placement names as its parent, NONE: none) */
 	short flag_parent[NETGAME_MAXIMUM_STARTS];
+	/* (each hill's spawn order, its multiplayer properties' at 8) */
+	signed char hill_order[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
 	memset(flag_spare, 0, sizeof(flag_spare));
@@ -30341,8 +30429,10 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						f->type = 8;
 						f->team = ng->hill_count;
 					}
-					platform_log("h3 level: netgame: hill %d at %.1f %.1f %.1f: shape %d, %.1f x %.1f, %.1f up, %.1f down",
-						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below);
+					hill_order[ng->hill_count] = (signed char)mp[4];
+					platform_log("h3 level: netgame: hill %d at %.1f %.1f %.1f: shape %d, %.1f x %.1f, %.1f up, %.1f down, order %d",
+						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below,
+						(int)hill_order[ng->hill_count]);
 					ng->hill_count++;
 					continue;
 				}
@@ -30496,6 +30586,28 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			else if (ng->item_count < NETGAME_MAXIMUM_ITEMS)
 				ng->items[ng->item_count++] = p;
 		}
+	}
+	/* King's hills in their spawn order (a map variant's Spawn Order), those of one order in the map's: Halo 3 moves
+	through its hills sorted so (summers-aaron/halo-3 fd0106503 game/game_engine_area_set.cpp,
+	c_area_set_compare_by_order_index). HALO_H3_HILL_ORDER=0: the map's order alone, as before */
+	if (ng->hill_count > 1 && !(getenv("HALO_H3_HILL_ORDER") && !atoi(getenv("HALO_H3_HILL_ORDER"))))
+	{
+		short rank[NETGAME_MAXIMUM_STARTS], h, other;
+		boolean moved = FALSE;
+
+		for (h = 0; h < ng->hill_count; h++)
+		{
+			rank[h] = 0;
+			for (other = 0; other < ng->hill_count; other++)
+				if (hill_order[other] < hill_order[h] || (hill_order[other] == hill_order[h] && other < h))
+					rank[h]++;
+			moved = moved || rank[h] != h;
+		}
+		for (i = 0; moved && i < ng->flag_count; i++)
+			if (ng->flags[i].type == 8 && ng->flags[i].team >= 0 && ng->flags[i].team < ng->hill_count)
+				ng->flags[i].team = rank[ng->flags[i].team];
+		if (moved)
+			platform_log("h3 level: netgame: %d hills in their spawn order", (int)ng->hill_count);
 	}
 	/* the two-way teleporters (their flags' team -1 - channel), each channel's in a ring: each one's sender leads to
 	the next one's receiver (two of a channel: each to the other), by a number of their own past the one-way
@@ -32098,7 +32210,17 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 		h3_forge_clear();
 		return;
 	}
-	h3_forge_begin(h3_cache_name(cache), h3_cache_readf(cache, build->scenario + H3_SCNR(0x14)));
+	/* (a map variant laid over the map: its own budget - Foundry's 3000, its Onslaught variant's 700 -, the
+	map's Sandbox Budget otherwise) */
+	{
+		struct h3_map_variant_applied *applied = malloc(sizeof(*applied));
+		float budget = h3_cache_readf(cache, build->scenario + H3_SCNR(0x14));
+
+		if (applied && h3_map_variant_applied_get(h3_cache_name(cache), applied) && applied->budget > 0.0f)
+			budget = applied->budget;
+		free(applied);
+		h3_forge_begin(h3_cache_name(cache), budget);
+	}
 	for (f = 0; f < NUMBER_OF_H3_FORGE_PALETTES; f++)
 	{
 		long count, i;
@@ -32358,6 +32480,9 @@ void h3_load_progress_end(char const *name)
 	pthread_mutex_unlock(&h3lp.lock);
 }
 
+#ifdef HALO_REACH
+#include "../reach/reach_make.inc"
+#endif
 
 H3_ALIGN static boolean level_make_made(
 	char const *maps_directory,
@@ -32527,6 +32652,23 @@ H3_ALIGN static boolean level_make_made(
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
 	if (h3_odst)
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
+#endif
+#ifdef HALO_REACH
+	/* (Reach's map: its level given the make in Halo 3's layouts, stand-ins: reach_make.inc) */
+	if (h3_cache_is_reach(build->cache))
+	{
+		/* (Reach's maps hold the groups the ODST test looks for: never read as ODST's) */
+		h3_odst = FALSE;
+		if (part_only || !reach_level_tags(build))
+		{
+			char reach_why[H3_CACHE_WHY_SIZE];
+
+			reach_level_refuse(build->cache, name, reach_why, sizeof(reach_why));
+			build_fail(build, build->result->why[0] ? build->result->why : reach_why);
+			goto done;
+		}
+	}
+	else
 #endif
 	{
 		long sbsp = h3_cache_find_tag(build->cache, 'sbsp', NULL);
@@ -32743,6 +32885,8 @@ H3_ALIGN static boolean level_make_made(
 		goto done;
 	}
 	netgame_gather(build, kit, ng);
+	/* (a multiplayer level alone is kept: a mission's characters and scripts are not - h3_level_direct_keep_save) */
+	keep_made_multiplayer = ng->multiplayer && !h3_odst;
 	/* (a mission made in parts: h3_level_parts_state.inc) */
 	parts_mode = parts_wanted(ng->multiplayer, level_clusters.count) && level_clusters.made != NONE;
 	parts_made_last = parts_mode;
@@ -32818,8 +32962,13 @@ part_things_done:
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
 	phase = vita_host_time_us();
 	h3_load_make_step("read", H3LP_READ, 2500.0f);
+#ifdef HALO_REACH
+	if (h3_cache_is_reach(build->cache) ? !reach_level_read(build) : !level_read(build))
+		goto done;
+#else
 	if (!level_read(build))
 		goto done;
+#endif
 	make_times.read = vita_host_time_us() - phase;
 	PARTS_CHECK("read");
 	HEAP_SAMPLE();
@@ -32839,8 +32988,13 @@ part_things_done:
 	}
 	phase = vita_host_time_us();
 	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
+#ifdef HALO_REACH
+	if (h3_cache_is_reach(build->cache) ? !reach_level_gather(build) : !level_gather(build))
+		goto done;
+#else
 	if (!level_gather(build))
 		goto done;
+#endif
 	HEAP_STAGE("the gather's end");
 	make_times.gather = vita_host_time_us() - phase;
 	PARTS_CHECK("gather");
@@ -37257,8 +37411,9 @@ What a multiplayer level is once made: its tags in the tag cache (and the
 BSP made in place after them), its header, and its virtual file's ranges -
 the bytes kept in memory or in the spill, the kit pack's places, the BSP's
 place in the tag cache. A native bitmap's range is a dedicated server's
-zeros (h3_level_direct_read): none is kept. A level made in parts (a
-mission) is not kept */
+zeros (h3_level_direct_read): none is kept. A multiplayer level alone is
+kept: a mission's characters and scripts are not in it (one made in parts
+never was), nor ODST's */
 #include "h2_level_keep.h"
 
 enum
@@ -37393,7 +37548,7 @@ int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char
 	int ok;
 
 	pthread_mutex_lock(&direct.lock);
-	if (!direct.made || parts.on || make_part.active)
+	if (!direct.made || parts.on || make_part.active || !keep_made_multiplayer)
 	{
 		pthread_mutex_unlock(&direct.lock);
 		return FALSE;
@@ -37608,6 +37763,17 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 		free(h3_water_coordinates);
 		h3_water_coordinates = NULL;
 		h3_water_coordinates_side = 0;
+		/* (and the game as the make's gather leaves a multiplayer level: no mission, its machines from the map) */
+		{
+			void h3_characters_kept_level(struct h3_cache *cache);
+			char why[H3_CACHE_WHY_SIZE];
+			struct h3_cache *map = h3_cache_open(direct.maps_directory, name, why, sizeof(why));
+
+			if (!map)
+				platform_log("h3 level: %s: the kept level's map could not be opened for its machines: %s", name, why);
+			h3_characters_kept_level(map);
+			h3_cache_close(map);
+		}
 		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
 		h3_water_count_live = h3_water_count;
 		h3_water_commit();

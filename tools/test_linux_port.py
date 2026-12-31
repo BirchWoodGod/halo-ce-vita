@@ -359,8 +359,8 @@ def test_report_joined_games_stops_claims():
     for function in ("browser_client_report", "browser_claim_game"):
         # (browser_client_report says whether it sent: int, return 0)
         body = re.search(r"^(?:void|int) " + function + r"\(.*?^\}", browser, re.M | re.S).group(0)
-        gate = re.search(r'!config_boolean\("network\.report_joined_games"\)\s*\|\|\s*'
-                         r'!p2p_joined_invite\(', body)
+        gate = re.search(r'!config_boolean\("network\.report_joined_games"\)\s*(?:\|\|\s*'
+                         r'!p2p_joined_invite\(|\)\s*return 0;)', body)
         assert gate, function
         assert re.search(r"return( 0)?;", body[gate.start():]), function
     readme = (root / "port/linux/README.md").read_text()
@@ -392,6 +392,85 @@ def test_joined_invite_follows_the_joined_host():
     connected = invite[invite.index("if (peer && peer->connected)"):]
     connected = connected[:connected.index("return 1;")]
     assert "memcpy(p2p.join_host_hash, hash" in connected and "memcpy(p2p.join_token, token" in connected
+
+
+LEGACY_KEY_PROGRAM = r"""
+#include <stdio.h>
+#include <string.h>
+#include "legacy_game_key_rules.h"
+
+int main(int argc, char **argv)
+{
+	char text[LEGACY_GAME_KEY_PREIMAGE_SIZE];
+	unsigned long address = 0;
+	int part, length;
+
+	(void)argc;
+	for (part = 0; part < 4; part++)
+		address = address << 8 | (unsigned long)strtoul(strtok(part ? NULL : argv[1], "."), NULL, 10);
+	length = legacy_game_key_preimage(address, (unsigned short)atoi(argv[2]), text, (int)sizeof(text));
+	if (!length)
+		printf("none\n");
+	else
+		fwrite(text, 1, (size_t)length, stdout);
+	return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def legacy_key_binary(tmp_path_factory):
+    found = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not found:
+        pytest.skip("no C compiler")
+    folder = tmp_path_factory.mktemp("legacy_key")
+    shutil.copy(MENUS.parent.parent.parent / "port/linux/src/legacy_game_key_rules.h", folder)
+    (folder / "main.c").write_text(LEGACY_KEY_PROGRAM.replace("#include <string.h>", "#include <string.h>\n#include <stdlib.h>"))
+    binary = folder / "run"
+    subprocess.run([found, "-std=gnu11", "-Wall", "-Werror", f"-I{folder}", "-o", str(binary), str(folder / "main.c")],
+                   check=True)
+    return binary
+
+
+@pytest.mark.parametrize("address, port, keyed", [
+    ("203.0.113.7", 2302, True), ("8.8.8.8", 2303, True), ("198.51.100.1", 2302, True),
+    ("127.0.0.1", 2302, False), ("10.1.2.3", 2302, False), ("172.16.0.1", 2302, False),
+    ("172.31.255.1", 2302, False), ("172.32.0.1", 2302, True), ("192.168.1.10", 2302, False),
+    ("169.254.3.4", 2302, False), ("100.64.0.2", 2302, False), ("100.127.0.2", 2302, False),
+    ("100.128.0.2", 2302, True), ("0.0.0.0", 2302, False), ("224.0.0.1", 2302, False),
+    ("255.255.255.255", 2302, False), ("192.0.0.8", 2302, False), ("203.0.113.7", 0, False),
+])
+def test_legacy_game_key_internet_hosts_only(legacy_key_binary, address, port, keyed):
+    """A game joined without an invite (a Legacy host's, by its address) is
+    named in its players' reports by its host's internet address and port,
+    hashed: never a system link, loopback or tunnel address (100.64.0.0/10:
+    internet play's peers, another address on each player's machine)"""
+    out = subprocess.run([str(legacy_key_binary), address, str(port)], capture_output=True, check=True).stdout
+    if keyed:
+        assert out == f"chupathingy legacy game v1\n{address}:{port}".encode()
+    else:
+        assert out == b"none\n"
+
+
+def test_legacy_hosts_games_are_reported_without_an_invite():
+    """A host with no Delta session (a Legacy build's) joined from the list,
+    by its address or by a server's change of game has no joined invite
+    (p2p_joining_host forgot any other host's): its players' reports name
+    it by "game_key", the hash of where it was joined. The invite still
+    comes first, a Delta host's game joined another way is not reported,
+    and network.report_joined_games = false stops it all"""
+    root = MENUS.parent.parent.parent
+    manager = (root / "source/networking/network_client_manager.c").read_text()
+    join = re.search(r"^boolean network_game_client_initiate_join_game\(.*?^\}", manager, re.M | re.S).group(0)
+    assert "network_game_client_joined_address =" in join and "network_game_client_joined_port =" in join
+    browser = (root / "port/linux/src/browser.c").read_text()
+    report = re.search(r"^int browser_client_report\(.*?^\}", browser, re.M | re.S).group(0)
+    assert report.index('config_boolean("network.report_joined_games")') < report.index("p2p_joined_invite(")
+    assert report.index("p2p_joined_invite(") < report.index("joined_legacy_game_key(")
+    assert '"game_key"' in report
+    key = re.search(r"^static int joined_legacy_game_key\(.*?^\}", browser, re.M | re.S).group(0)
+    assert key.index("delta_peer_game_on_delta()") < key.index("network_game_client_joined_host_address(")
+    assert "legacy_game_key_preimage(" in key and "p2p_sha256(" in key
 
 
 def test_host_hears_of_failed_joins():

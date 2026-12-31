@@ -148,6 +148,8 @@ enum
 	_forge_spawn_volume_kill,
 	_forge_spawn_volume_damage,
 	_forge_spawn_volume_gravity,
+	/* (a garbage volume: what comes to rest in it removed after its wait) */
+	_forge_spawn_volume_garbage,
 	/* (an effect or a decal of the map's: forge_effects.inc) */
 	_forge_spawn_effect,
 	_forge_spawn_decal,
@@ -158,7 +160,8 @@ enum
 #define FORGE_TELEPORTER_KINDS 2
 #define FORGE_OBJECTIVE_KINDS 4
 #define FORGE_AI_ROUTE_KINDS 2
-#define FORGE_VOLUME_KINDS 3
+#define FORGE_VOLUME_KINDS 4
+#define FORGE_LAST_VOLUME_KIND _forge_spawn_volume_garbage
 /* (forge_netgame.inc) a teleporter's channels (forge_files.h's) */
 #define FORGE_TELEPORTER_CHANNELS 16
 
@@ -186,7 +189,41 @@ enum
 	_forge_property_ai_move,
 	_forge_property_ai_route,
 	_forge_property_ai_vehicles,
+	/* (Halo 3 maps: forge_halo3.inc) Halo 3's own rows that the rows above
+	have no field for: a weapon's spare clips, which games an object or a
+	marker is placed in (symmetry), and a hill's boundary - its shape and
+	its sizes (radius or width, depth, top, bottom) */
+	_forge_property_spare_clips,
+	_forge_property_symmetry,
+	_forge_property_shape,
+	_forge_property_shape_width,
+	_forge_property_shape_depth,
+	_forge_property_shape_top,
+	_forge_property_shape_bottom,
 	NUMBER_OF_FORGE_PROPERTIES
+};
+
+/* (Halo 3) which games an object or a marker is placed in: Halo 3's own
+numbers (its sandbox property values' symmetry) */
+enum
+{
+	_forge_symmetry_every_game = 0,
+	_forge_symmetry_symmetric,
+	_forge_symmetry_asymmetric,
+	NUMBER_OF_FORGE_SYMMETRIES
+};
+
+/* (Halo 3) a hill's boundary: Halo 3's shapes (0 none: the hill is its
+points, as before), its sizes in half world units (width or radius, depth,
+top, bottom) */
+enum
+{
+	_forge_shape_none = 0,
+	_forge_shape_sphere,
+	_forge_shape_cylinder,
+	_forge_shape_box,
+	NUMBER_OF_FORGE_SHAPES,
+	FORGE_SHAPE_SIZES = 4
 };
 
 /* (forge_environment.inc) the sky and fog's options, SKY AND FOG's rows in
@@ -262,6 +299,15 @@ struct forge_properties
 	LOOP) or size (tenths) */
 	boolean effect;
 	short effect_value;
+	/* (Halo 3 maps) Halo 3's rows: whether they apply (halo3), the
+	symmetry (_forge_symmetry_*; NONE: no such row), a weapon's spare clips
+	(NONE: no such row - not a weapon, or one with no magazine), a hill's
+	shape (_forge_shape_*; NONE: no such row) and sizes in world units */
+	boolean halo3;
+	short symmetry;
+	short spare_clips;
+	short shape;
+	real shape_size[FORGE_SHAPE_SIZES];
 };
 
 /* what the monitor's controls ask of the flying camera this frame */
@@ -420,6 +466,15 @@ void forge_map_reset(
 boolean forge_game_active(
 	void);
 
+/* (forge_options.inc) a layout's options, in a Forge game of it or when it
+is played: whether the map's own kill barriers are off; its lobby camera
+(FALSE: none) */
+boolean forge_map_barriers_off(
+	void);
+boolean forge_lobby_camera(
+	real_point3d *position,
+	real_vector3d *forward);
+
 /* (hud.c) the Spartan's action prompt left undrawn for the monitor */
 boolean forge_monitor_hides_prompt(
 	short local_player_index);
@@ -527,8 +582,20 @@ enum
 	/* (forge_ai.inc) the layout's dead AI characters cleared (first 0), or
 	all of them (first 1) */
 	_forge_menu_ask_clear_ai,
+	/* (forge_prefabs.inc) the selection saved as a prefab titled file; a
+	prefab (file) placed where the monitor aims, or deleted */
+	_forge_menu_ask_prefab_save,
+	_forge_menu_ask_prefab_place,
+	_forge_menu_ask_prefab_delete,
+	/* (forge_options.inc) a layout option: first 0 the map's barriers
+	switched, 1 the lobby camera set from the monitor's view, 2 cleared */
+	_forge_menu_ask_option,
 	/* (Halo 3's FORGE pane's END GAME) the game ended: the main menu */
 	_forge_menu_ask_end_game,
+	/* (forge_x360.inc) a player's own Xbox 360 files: first 0 the import folder read, 1 the next imported map
+	variant of the map chosen, 2 the Forge game started again on the chosen one, 3 the layout and the game types
+	exported */
+	_forge_menu_ask_x360,
 	NUMBER_OF_FORGE_MENU_ASKS
 };
 
@@ -543,6 +610,16 @@ struct forge_menu_view
 	/* the session's map (NONE: none), the budget's objects */
 	short map_index;
 	short objects;
+	/* (forge_select.inc) how many objects are selected; (forge_options.inc)
+	the layout's options: the map's barriers off, a lobby camera set */
+	short selected;
+	boolean barriers_off;
+	boolean lobby_camera;
+	/* (forge_x360.inc) a Halo 3 map's session, which has the Xbox 360 file rows; how many imported Xbox 360 map
+	variants the map has, and the chosen one's title ("" none) */
+	boolean x360;
+	short x360_maps;
+	char x360_map[FORGE_FILE_TITLE_SIZE];
 	/* (forge_ai.inc) the layout's AI characters alive, dead, and waiting
 	for room */
 	short ai_alive;
@@ -564,6 +641,9 @@ struct forge_menu_view
 	char status[160];
 	unsigned long status_time;
 };
+
+/* (forge_options.inc) a frame the lobby camera's picture is taken from: Forge's lines and menus are not drawn */
+boolean forge_picture_frame(void);
 
 void forge_menu_view_get(
 	struct forge_menu_view *view);

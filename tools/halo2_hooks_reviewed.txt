@@ -8,6 +8,7 @@ source/ai/action_guard.c 2b267a1e71feeab5
 source/ai/action_guard.c 8d89de18a690569c
 source/ai/action_guard.c ca31ede1c0b8f727
 source/ai/action_guard.c f1dee2d9e1acbff7
+source/ai/actions.c 03f2a55891863b59
 source/ai/actions.c 12144158320defa2
 source/ai/actions.c 2dbff7b38dc15b89
 source/ai/actions.c 35a2cd7245371361
@@ -17,6 +18,7 @@ source/ai/actions.c 63f65d21cb873418
 source/ai/actions.c 67526b94ac9b5470
 source/ai/actions.c 6ed226c693507b02
 source/ai/actions.c 945db772bce7c2be
+source/ai/actions.c cdf9e6475bb0df17
 source/ai/actions.c efa0b3db0af90610
 source/ai/actor_combat.c 1471531663ca7608
 source/ai/actor_combat.c 19706f9d5a79cefa
@@ -34,6 +36,7 @@ source/ai/actor_moving.c e5d026ee2c1f1dc9
 source/ai/actor_moving.c f23fc100d1313d21
 source/ai/actor_moving.c fbe9958bcb9d6f75
 source/ai/actor_perception.c 0213deecb3b3938d
+source/ai/actor_perception.c 06ec941310555eb0
 source/ai/actor_perception.c 13de15bbda3ac462
 source/ai/actor_perception.c 27da0fd00672eff8
 source/ai/actor_perception.c 34bd3a076584ee5c
@@ -101,6 +104,7 @@ source/cache/xbox_sound_cache.c 7555a619c9c535fc
 source/cache/xbox_sound_cache.c b54ecb5a60942f90
 source/cache/xbox_texture_cache.c f1dee2d9e1acbff7
 source/camera/camera_scripting.c 6e034e7b0682a6e1
+source/camera/dead_camera.c f1dee2d9e1acbff7
 source/camera/director.c 17bcb43961660af9
 source/camera/director.c 3d6ba113f8b9fc85
 source/camera/director.c 891cbc7a022a3f97
@@ -146,7 +150,9 @@ source/effects/particles.c f691a3b815432a3e
 source/effects/particles.c fd19de02bc6c0ef5
 source/effects/player_effects.c 181b839d3e9513ba
 source/effects/player_effects.c 8446d02d76f32c20
+source/effects/player_effects.c 924c2511f6625ca6
 source/effects/weather_particle_systems.c f1dee2d9e1acbff7
+source/game/aim_assist.c 12f9db80231d4496
 source/game/aim_assist.c 3201a5a1bca7953b
 source/game/aim_assist.c 3e65cb6ab832a4ea
 source/game/aim_assist.c 40dd5437a58881c7
@@ -198,7 +204,6 @@ source/game/game_engine.c 84fc160a4b607bb5
 source/game/game_engine.c 864fca1c733d5e7b
 source/game/game_engine.c 9677d7a3a7b10189
 source/game/game_engine.c 9754855311ed8c98
-source/game/game_engine.c 9d60ad6b3a339f29
 source/game/game_engine.c a3d2848b38fd8217
 source/game/game_engine.c a55a705fd1cc10ef
 source/game/game_engine.c a726761f46331c3e
@@ -213,6 +218,7 @@ source/game/game_engine.c f12c0358416fe07b
 source/game/game_engine.c f1dee2d9e1acbff7
 source/game/game_engine.c f22c29d688115e3e
 source/game/game_engine.c f399d6786c9f1c80
+source/game/game_engine.c f85bf37792de5ba9
 source/game/game_engine.c f9eff2f316d64674
 source/game/game_engine.c fd1397f81b5ea1eb
 source/game/game_engine_bomb.c dbf3ec3d119ea016
@@ -295,7 +301,6 @@ source/game/players.c 115dc372066479f0
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
 source/game/players.c 3d9ed18d5017114e
-source/game/players.c 4e5a7e69744e08b4
 source/game/players.c 4f4ca37b7eac4688
 source/game/players.c 52cac20ccc43b139
 source/game/players.c 641b1f795c74e5c1
@@ -311,6 +316,7 @@ source/game/players.c 984501e34193392a
 source/game/players.c a723dd628ba58f08
 source/game/players.c aa527431ea237c14
 source/game/players.c aef29edc66257a2d
+source/game/players.c b41f20c72a47b898
 source/game/players.c b6075ad631ad37b5
 source/game/players.c cd623f3b2f25170b
 source/game/players.c ce4f4d5c4e5099d9
@@ -430,6 +436,7 @@ source/interface/hud.c f760801285066166
 source/interface/hud.c f98429c13aff1b8c
 source/interface/hud_messaging.c 1545e4ce6b44d559
 source/interface/hud_messaging.c 328f8dc468a43b23
+source/interface/hud_messaging.c 34ab2f0e9f6d33ab
 source/interface/hud_messaging.c 42442a1559cb7c84
 source/interface/hud_messaging.c 480c0cda9e64a8fe
 source/interface/hud_messaging.c 4fc8431a99736a74
@@ -446,6 +453,7 @@ source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
 source/interface/hud_nav_points.c ff493b3ea82e6b72
 source/interface/hud_unit.c ad6f949b7a58fd14
 source/interface/interface.c 2058f4bb7e5b83d4
+source/interface/interface.c 341d6f4564abdc59
 source/interface/motion_sensor.c 0d9249e71f80738a
 source/interface/motion_sensor.c 12f456bd595420d7
 source/interface/motion_sensor.c 159a5f783a431d07
@@ -460,6 +468,7 @@ source/interface/motion_sensor.c dfba7781399c6ca1
 source/interface/player_ui.c f8330a5733326da8
 source/interface/ui_widget.c 0b7db3c0de867b70
 source/interface/ui_widget.c 16cf9cd0da672d26
+source/interface/ui_widget.c 2d2451f2562e94b7
 source/interface/ui_widget.c 377e4cf1269ce117
 source/interface/ui_widget.c 67c16c9d4631a463
 source/interface/ui_widget.c 73a6bb33460b1b43
@@ -565,9 +574,11 @@ source/main/main.c 478239c03e57f907
 source/main/main.c 5882069e87a28e6e
 source/main/main.c 6377f6c9d714b3ba
 source/main/main.c 843af841ec6d6f8a
+source/main/main.c 87e6eb16681461ca
 source/main/main.c 8b05ba327396422e
 source/main/main.c aa62ef0461203ff0
 source/main/main.c aac1b9392f57987c
+source/main/main.c ac9a524e99a16c74
 source/main/main.c af629a500cb53b54
 source/main/main.c af78b13e28c5a5ca
 source/main/main.c b6e509a956ae34fb
@@ -607,6 +618,7 @@ source/objects/damage.c 104a7b1c1234d3c3
 source/objects/damage.c 18639535ea8d4aab
 source/objects/damage.c 2833182799f1a914
 source/objects/damage.c 3115e70ff714d534
+source/objects/damage.c 401104d04cba0843
 source/objects/damage.c 4027d7ae32462f7e
 source/objects/damage.c 413720f0953fd202
 source/objects/damage.c 4603c6ea9b358b1f
@@ -633,7 +645,6 @@ source/objects/damage.c 8724af8d115f36da
 source/objects/damage.c 87c8a2732d9b6452
 source/objects/damage.c 8b44330c76576249
 source/objects/damage.c 8db9f19b7ba894a5
-source/objects/damage.c 8e435106432ad8d8
 source/objects/damage.c 91f9befb7661a7c4
 source/objects/damage.c a02c5f7590dd9aef
 source/objects/damage.c b6e880a0103b7d06
@@ -789,10 +800,12 @@ source/render/render_objects.c 806021bef84e1318
 source/render/render_objects.c 841630c563e7d8ff
 source/render/render_objects.c a3e6b6c356c73e4a
 source/render/render_objects.c b266c9a5e4d5b9ae
+source/render/render_objects.c b30aa2467de6471f
 source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cc5b3200b9a5f54d
 source/render/render_objects.c cec9b5633363b81c
 source/render/render_objects.c e3d284eb45e0398b
+source/render/render_objects.c ece136c25583aeb5
 source/render/render_objects.c f1dee2d9e1acbff7
 source/render/render_particles.c 1788bcb8a24120f7
 source/render/render_particles.c 3596e079f6e3a3e3

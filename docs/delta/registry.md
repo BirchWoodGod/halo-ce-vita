@@ -85,7 +85,7 @@ never carries: retired ones, and the game list's own.
 | 5 | `md_maps` | retired | yes |  |
 | 6 | `coop` | assigned, not offered yet |  |  |
 | 7 | `ai_sync` | assigned, not offered yet |  |  |
-| 8 | `vote` | assigned, not offered yet |  |  |
+| 8 | `vote` | proposal |  | votes (VOTE_STATE, 48; VOTE_CHOICE, 49). Built in Chupathingy, not released |
 | 9 | `console_slots` | retired | yes |  |
 | 10 | `moderation` | in use |  |  |
 | 11 | `bomb` | in use |  |  |
@@ -109,6 +109,28 @@ never carries: retired ones, and the game list's own.
 | 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
 | 30 | `script_rcon` | proposal |  | the scripts' rcon: a host sends a script's line for one player (SCRIPT_LINE, 44); a client sends its scripts' rcon command (SCRIPT_COMMAND, 45). Offered by builds with Lua once that side's scripts are set; a machine without it gets the line as the server's chat line. Built in Chupathingy, not released |
 | 31 | `shadowrun` | proposal |  | the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released |
+
+### The second capability word
+
+The first word's 32 bits are all spoken for. New features take bits 32 to
+63, in a second word that rides in new trailing bytes of HELLO, WELCOME
+and ROSTER ([peer.md](peer.md#the-second-capability-word)). A machine
+before it sends none, read as 0. Every bit here is a proposal: the
+numbers are held for these features, and change status when one ships.
+
+| Bit | Name | Status | Ports never send | Note |
+| --- | --- | --- | --- | --- |
+| 32 | `fire_events` | proposal |  | Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports |
+| 33 | `unit_changes` | proposal |  | Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change |
+| 34 | `bandwidth` | proposal |  | one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227) |
+| 35 | `party_voice` | proposal |  | party voice outside a game (game #4200): members of a Delta party talk to each other peer to peer, each pair straight to each other first and through the relay when it can't (PARTY_VOICE_HELLO, 50; PARTY_VOICE_FRAME, 51; PARTY_VOICE_BYE, 52; [peer.md](peer.md#party-voice), Party voice). A machine without it uses its game's PARTY channel alone. Held: the rules are built in Chupathingy, nothing sends yet |
+
+### Title features
+
+A title's own 32-bit feature field, beside the second word in HELLO and
+WELCOME. Its bits mean what the title the game plays ([Titles](#titles))
+says, so Halo 2 and Halo 3 features never spend Delta's capability bits.
+Halo 1 sends 0. No bit is assigned yet.
 
 ## Wire IDs
 
@@ -355,6 +377,11 @@ sent; none means any Delta session.
 | 45 | SCRIPT_COMMAND | client to host | `script_rcon` |
 | 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
 | 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
+| 48 | VOTE_STATE | host to client | `vote` |
+| 49 | VOTE_CHOICE | client to host | `vote` |
+| 50 | PARTY_VOICE_HELLO | either | `party_voice` |
+| 51 | PARTY_VOICE_FRAME | either | `party_voice` |
+| 52 | PARTY_VOICE_BYE | either | `party_voice` |
 
 ## Halo 2 and Halo 3 build stamp
 
@@ -368,6 +395,32 @@ A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`,
 | 4 | 0.9.3a: a Halo 3 host with no frame pass makes the same effects' sheets as its joiner (`h3_effects.inc`) |
 | 5 | Halo 3's equipment message carries the host's grenade detonations and their things' ends (`h3_grenades.c`) |
 | 6 | Kept for a cross-set change that needs one; not taken yet |
+
+### Mode kinds
+
+The game's own distributed message kinds that only Halo 2 and Halo 3 games
+carry (`port/linux/game/network_distributed.h`, `h2_net_kinds.c`). A copy
+not in one of those modes sends none and drops them as kinds it does not
+know, so a Halo 1 game is as it was. The numbers are kept whatever the
+build; take the next free one here first.
+
+| Kind | Name | Carries |
+|---|---|---|
+| 50 | `props_states` | Halo 2 levels' physics props |
+| 52 | `h2_medals` | Halo 2's medals and post-game counts |
+| 53 | `h2_emblems` | Halo 2's emblems |
+| 54 | (connection streams) | the lobby's emblems |
+| 55 | `h2_dual_wield` | dual wielding |
+| 56 | (connection streams) | a dedicated server's playlist |
+| 57 | `h2_build_stamp` | the host's build stamp |
+| 58 | (connection streams) | the lobby's nameplates |
+| 59 | `h2_boot_request` | a client's ask that its host boot a betrayer (`h2_betrayal.c`) |
+| 60 | `h3_appearance` | Halo 3's appearances |
+| 62 | `h3_equipment` | Halo 3's equipment |
+| 63 | `h3_host_migration` | Halo 3's host migration |
+| 92 | `h3_forge_edits` | Halo 3's Forge edits |
+
+51 and 61 are free.
 
 ### Halo 3 equipment message (kind 62) entry kinds
 
@@ -396,7 +449,7 @@ The `direction` byte (`h2_nameplate.c`):
 |---|---|
 | 0 | A joiner's nameplate grant (CPLT), to the host |
 | 1 | The host's table of the lobby's nameplates |
-| 2 | Kept for a joiner's account grant (CGRT) to the host; not sent yet |
+| 2 | A joiner's Halo 3 account grant (CGRT) and its issuer's certificate (CISS), to the host (Halo 3 mode alone): version (1, 1), direction (1, 2), local player (1, 0 to 3), title (1, 3), CGRT (112), CISS (112); an all-zero CGRT and CISS take the player's back. The host keeps it for the game and checks it against the player's card ([link.md](link.md#account-grants)) |
 
 ## Map families
 
@@ -464,6 +517,7 @@ its players turn on. A machine ignores a flag it doesn't know.
 | 0x04 | `late_join_hold` | a player who joins a game in progress waits for the next game |
 | 0x08 | `joins_locked` | the host takes no new machines now |
 | 0x10 | `air_turn_aim` | a shot fired while turned around in mid-air goes where the player aims |
+| 0x20 | `delta_only` | the host takes Delta machines only: a Legacy machine is told, then dropped |
 
 ## Game modes
 

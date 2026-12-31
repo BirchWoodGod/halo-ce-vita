@@ -72,6 +72,8 @@ outside Halo 3 and ODST.
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "game/local_players.h"
+#include "main/main.h"
+#include "interface/player_ui.h"
 #include "interface/ui_widget.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
@@ -129,9 +131,16 @@ void posix_directory_close(void *directory);
 
 enum
 {
-	H3_FILM_VERSION = 3,
-	/* a campaign film's (h3_film_campaign.inc: its chunk, its records): 4, as the Theater's multiplayer films are 3 */
-	H3_FILM_VERSION_CAMPAIGN = 4,
+	/* A film is played by running its ticks through this build's rules, so a
+	change to what a tick computes (damage, aim, melee, healing, who deals a
+	hit) is a new version: an older film then shows as another version's,
+	not played out of step. 5 (0.9.3b): the host deals its own projectile
+	hits for joined players (#4704), the body heals after its own stun
+	(#4685), melee (#4687) and aim assist (#4688); 3 before. */
+	H3_FILM_VERSION = 5,
+	/* a campaign film's (h3_film_campaign.inc: its chunk, its records): 6, as the Theater's multiplayer films are 5
+	(4 before, with them at 3) */
+	H3_FILM_VERSION_CAMPAIGN = 6,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
 	/* the recent films kept */
@@ -1889,8 +1898,8 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 		/* (a film of the other set of files - MCC's, the Xbox 360's - plays another map's tags: not in step here) */
 		entry->other_files = !halo3odst_mode_active() && entry->files[0] && halo3_files_set() &&
 			strcmp(entry->files, halo3_files_set()) != 0;
-		/* (a mission's film - version 4, its cfcg - is played from its level's start as a solo game; a game's -
-		version 3 - in the lobby the Theater hosts for it, and only a hosted game's: a game of this machine alone,
+		/* (a mission's film - version 6, its cfcg - is played from its level's start as a solo game; a game's -
+		version 5 - in the lobby the Theater hosts for it, and only a hosted game's: a game of this machine alone,
 		Forge's, has no lobby to host again) */
 		entry->local_game = !entry->campaign && !setup.has_network_game;
 		/* (a mission's film plays from its level's start: one begun past it was of a saved game taken - RESUME's -, whose
@@ -2040,14 +2049,11 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 	h3_film.cut = h3_film.stream_begin;
 	if (h3_net_mode() != H3_NET_NONE)
 		h3_net_leave("the Theater's film");
-	/* (a mission's film: its level started as a solo game at the film's difficulty - the film's own records play
-	the main loop's saves, reverts and switches between its ticks, h3_film_campaign.inc -, from its start: a clip
-	of one is not made, nor is it sought through) */
+	/* (a mission's film: its level started as the film's game was - solo, or split-screen co-op with the film's local
+	players -, at the film's difficulty - the film's own records play the main loop's saves, reverts and switches
+	between its ticks, h3_film_campaign.inc -, from its start: a clip of one is not made, nor is it sought through) */
 	if (h3_film_is_campaign())
 	{
-		void main_set_map_name(char const *map_name);
-		void main_disallow_persistent_storage(void);
-		void main_set_difficulty(short difficulty);
 		void h3_coop_solo_start(void);
 
 		char level[H3_FILM_PATH];
@@ -2059,6 +2065,16 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 		snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", base, base);
 		main_set_difficulty((short)h3_film.campaign.difficulty);
 		h3_coop_solo_start();
+		/* (a co-op film: each of its players again, the first controllers - played back, their actions are the film's.
+		Started solo, the second player was not in the game and the film went out of sync at its first tick) */
+		if (h3_film.campaign.players > 1 && h3_film.campaign.players <= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+		{
+			short local;
+
+			player_spawn_count = (short)h3_film.campaign.players;
+			for (local = 1; local < player_spawn_count; local++)
+				player_ui_set_single_player_local_player_controller(local, local);
+		}
 		h3_film.level_pending = TRUE;
 		main_set_map_name(level);
 		/* (from the level's own start, as the film began: a saved game of the level - SAVE AND QUIT's - is not taken, its

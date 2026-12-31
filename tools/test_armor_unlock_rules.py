@@ -1,7 +1,8 @@
 """Halo 3's armor unlocks (port/linux/src/armor_unlock_rules.h): what each
 piece needs on Delta. The staff chest needs an account mark; Recon and the
-achievement and gamerscore pieces, with Hayabusa, stay locked until a grant
-or achievements can carry them; the campaign pieces and base are open.
+achievement and gamerscore pieces stay locked until a grant or achievements
+can carry them, and Hayabusa until a grant or skulls can; the campaign
+pieces and base are open.
 
 The header is compiled with the system's C compiler and its rules run."""
 import shutil
@@ -39,9 +40,9 @@ int main(void)
 	CHECK(armor_unlock_of("mp_scout") == ARMOR_UNLOCK_ACHIEVEMENT);
 	CHECK(armor_unlock_of("mp_scythe") == ARMOR_UNLOCK_ACHIEVEMENT);
 	CHECK(armor_unlock_of("mp_predator") == ARMOR_UNLOCK_ACHIEVEMENT);
-	/* Hayabusa: locked until tracked (Milenko, 12-26) */
-	CHECK(armor_unlock_of("mp_hayabusa") == ARMOR_UNLOCK_ACHIEVEMENT);
-	CHECK(armor_unlock_of("ryu") == ARMOR_UNLOCK_ACHIEVEMENT);
+	/* Hayabusa: the original's skulls, locked until a grant carries it */
+	CHECK(armor_unlock_of("mp_hayabusa") == ARMOR_UNLOCK_SKULLS);
+	CHECK(armor_unlock_of("ryu") == ARMOR_UNLOCK_SKULLS);
 	/* campaign pieces, base and anything else: open */
 	CHECK(armor_unlock_of("mp_eva") == ARMOR_UNLOCK_OPEN);
 	CHECK(armor_unlock_of("mp_eod") == ARMOR_UNLOCK_OPEN);
@@ -57,6 +58,7 @@ int main(void)
 	CHECK(armor_unlock_open(ARMOR_UNLOCK_STAFF, staff));
 	CHECK(!armor_unlock_open(ARMOR_UNLOCK_GRANT, staff));
 	CHECK(!armor_unlock_open(ARMOR_UNLOCK_ACHIEVEMENT, staff));
+	CHECK(!armor_unlock_open(ARMOR_UNLOCK_SKULLS, ~0u));
 	CHECK(!armor_unlock_open(NUMBER_OF_ARMOR_UNLOCKS, ~0u));
 	/* the marks: developer, tester, owner; nothing else */
 	CHECK(armor_unlock_marked(0x01000000UL));

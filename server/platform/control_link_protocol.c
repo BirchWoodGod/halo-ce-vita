@@ -13,6 +13,7 @@ Delta Control's link to the Chupathingy site as bytes (control_link_protocol.h).
 #include "mbedtls/sha256.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- JSON */
@@ -682,6 +683,54 @@ static int member_word(const char *text, int object, const char *key, char *out,
 	return 1;
 }
 
+/* (newer sites) a reservation's "veto": {"vetoes": 1 to 3, "seconds": 5 to
+60, "percent": 1 to 100, "picks": [{"map", "game_type"}, ...]}, the
+picks that replace a vetoed one in turn. One that doesn't read leaves the
+match without a veto: it is played as picked */
+static void parse_match_veto(const char *payload, int object, struct control_link_match *match)
+{
+	int veto = control_json_member(payload, json_tokens, object, "veto");
+	int value, item, at;
+	uint64_t vetoes, seconds = 10, percent = 51;
+
+	match->vetoes = 0;
+	match->pick_count = 0;
+	if (veto < 0 || json_tokens[veto].type != CONTROL_JSON_OBJECT)
+		return;
+	value = control_json_member(payload, json_tokens, veto, "vetoes");
+	if (value < 0 || !control_json_number(payload, &json_tokens[value], &vetoes) || vetoes < 1 ||
+		vetoes > CONTROL_LINK_MATCH_PICKS)
+	{
+		return;
+	}
+	value = control_json_member(payload, json_tokens, veto, "seconds");
+	if (value >= 0 && (!control_json_number(payload, &json_tokens[value], &seconds) || seconds < 5 || seconds > 60))
+		return;
+	value = control_json_member(payload, json_tokens, veto, "percent");
+	if (value >= 0 && (!control_json_number(payload, &json_tokens[value], &percent) || percent < 1 || percent > 100))
+		return;
+	value = control_json_member(payload, json_tokens, veto, "picks");
+	if (value < 0 || json_tokens[value].type != CONTROL_JSON_ARRAY || json_tokens[value].size < 1)
+		return;
+	at = value + 1;
+	for (item = 0; item < json_tokens[value].size && match->pick_count < CONTROL_LINK_MATCH_PICKS; item++)
+	{
+		if (json_tokens[at].type != CONTROL_JSON_OBJECT ||
+			!member_word(payload, at, "map", match->pick_maps[match->pick_count], CONTROL_LINK_MATCH_TEXT_SIZE) ||
+			!member_word(payload, at, "game_type", match->pick_game_types[match->pick_count],
+			CONTROL_LINK_MATCH_TEXT_SIZE))
+		{
+			match->pick_count = 0;
+			return;
+		}
+		match->pick_count++;
+		at = json_tokens[at].next;
+	}
+	match->vetoes = (int)vetoes < match->pick_count ? (int)vetoes : match->pick_count;
+	match->veto_seconds = (int)seconds;
+	match->veto_percent = (int)percent;
+}
+
 /* the reservation in an answer's "match" member, into match: NULL, else
 why it is not one */
 static const char *parse_match(const char *payload, int object, struct control_link_match *match)
@@ -701,6 +750,10 @@ static const char *parse_match(const char *payload, int object, struct control_l
 	{
 		return "no playlist, map or game type";
 	}
+	/* (newer sites) the starting weapons over the game type's: one word
+	("br"); none said, or not a word, the game type's own */
+	if (!member_word(payload, object, "loadout", match->loadout, sizeof(match->loadout)))
+		match->loadout[0] = 0;
 	value = control_json_member(payload, json_tokens, object, "teams");
 	if (value < 0 || !control_json_boolean(payload, &json_tokens[value], &match->teams))
 		return "no teams";
@@ -794,6 +847,7 @@ static const char *parse_match(const char *payload, int object, struct control_l
 		match->player_count++;
 		at = json_tokens[at].next;
 	}
+	parse_match_veto(payload, object, match);
 	return NULL;
 }
 
@@ -1824,8 +1878,43 @@ static void json_string_or_null(const char *text, char *out, size_t size)
 		snprintf(out, size, "null");
 }
 
+int control_link_page(const char *site, const char *code, char *out, size_t size)
+{
+	int length;
+
+	if (!site)
+		site = "";
+	if (control_link_donate_url_matches(site, "chupathingy.org") ||
+		control_link_donate_url_matches(site, "halo.milenko.org"))
+	{
+		length = code && code[0] ? snprintf(out, size, "https://chupathingy.org/account/servers/add?code=%s", code) :
+			snprintf(out, size, "https://chupathingy.org/account/servers/add");
+	}
+	else
+	{
+		length = code && code[0] ? snprintf(out, size, "%s/servers/link?code=%s", site, code) :
+			snprintf(out, size, "%s/servers/link", site);
+	}
+	return length < 0 || (size_t)length >= size ? -1 : length;
+}
+
+int control_link_busy_seconds(int status, const char *error)
+{
+	const char *at;
+	long seconds;
+
+	if (status != 429)
+		return 0;
+	at = error ? strstr(error, "Retry-After: ") : NULL;
+	seconds = at ? strtol(at + 13, NULL, 10) : 0;
+	if (seconds <= 0)
+		return CONTROL_LINK_BUSY_SECONDS;
+	return seconds > CONTROL_LINK_BUSY_MOST ? CONTROL_LINK_BUSY_MOST : (int)seconds;
+}
+
 int control_link_status_json(const struct control_link_status *status, char *out, size_t size)
 {
+	char page_url[600], page[1600];
 	char site[1600], server_id[6 * CONTROL_LINK_SERVER_ID_SIZE + 8], owner[6 * CONTROL_LINK_HANDLE_SIZE + 8],
 		code[6 * CONTROL_LINK_CODE_SIZE + 8], problem[1000], badge_tier[64], badge_label[6 * 32 + 8];
 	int length;
@@ -1837,11 +1926,17 @@ int control_link_status_json(const struct control_link_status *status, char *out
 	json_string_or_null(status->problem, problem, sizeof(problem));
 	json_string_or_null(status->badge_tier, badge_tier, sizeof(badge_tier));
 	json_string_or_null(status->badge_label, badge_label, sizeof(badge_label));
-	length = snprintf(out, size, "{\"state\": \"%s\", \"enabled\": %s, \"site\": %s, \"server_id\": %s, "
-		"\"owner\": %s, \"code\": %s, \"heard_seconds_ago\": %lld, \"role_cap\": \"%s\", \"problem\": %s, "
+	/* (the page to open, the code in it: only while there is a code) */
+	if (status->code && status->code[0] &&
+		control_link_page(status->site, status->code, page_url, sizeof(page_url)) > 0)
+		json_string_or_null(page_url, page, sizeof(page));
+	else
+		snprintf(page, sizeof(page), "null");
+	length = snprintf(out, size, "{\"state\": \"%s\", \"enabled\": %s, \"site\": %s, \"page\": %s, "
+		"\"server_id\": %s, \"owner\": %s, \"code\": %s, \"heard_seconds_ago\": %lld, \"role_cap\": \"%s\", \"problem\": %s, "
 		"\"roles\": {\"state\": \"%s\", \"accounts\": %d, \"version\": %llu, \"expire_hours\": %d}, "
 		"\"badge\": {\"state\": \"%s\", \"tier\": %s, \"label\": %s, \"expires\": %llu}}", status->state,
-		status->enabled ? "true" : "false", site, server_id, owner, code, status->heard_seconds_ago, status->role_cap,
+		status->enabled ? "true" : "false", site, page, server_id, owner, code, status->heard_seconds_ago, status->role_cap,
 		problem, status->roles_state, status->role_accounts, status->roles_version, status->roles_hours,
 		status->badge_state ? status->badge_state : "off", badge_tier, badge_label, status->badge_expires);
 	return length < 0 || (size_t)length >= size ? -1 : length;
@@ -1951,4 +2046,11 @@ int control_link_match_kept_out(const struct control_link_match_room *room, int 
 int control_link_match_no_show(int arrived, int waited_whole, int kept_out)
 {
 	return !arrived && waited_whole && !kept_out;
+}
+
+int control_link_match_grows(int open, int same_setup, int kept, int taken_count, int new_count, int new_players,
+	int maximum_players)
+{
+	return open && same_setup && kept == taken_count && new_count > taken_count &&
+		new_count <= CONTROL_LINK_MATCH_ROOM_SLOTS && new_players <= maximum_players;
 }

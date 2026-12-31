@@ -493,7 +493,7 @@ compressed): it has a slot of its own, after theirs, which every read goes
 through as theirs do (cache_files.c loads its tags into its own tag cache,
 platform.h) */
 #include "halo_map_families.h"
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: port/common/modes/opensauce/game/opensauce_maps.c */
 #ifdef HALO_CONSOLE_LOAD_TIMING
 #include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */

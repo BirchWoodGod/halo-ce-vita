@@ -216,6 +216,14 @@ port/common/modes/shadowrun/game/shadowrun_network.c                modes/shadow
 port/common/modes/shadowrun/game/shadowrun_test_carry.c             modes/shadowrun   port-game
 port/common/modes/shadowrun/game/tag_schema_shadowrun.c             modes/shadowrun   port-game       validator
 
+# port/common/modes/spv3/game
+port/common/modes/spv3/game/spv3_initc.c                            modes/spv3        port-game
+port/common/modes/spv3/game/spv3_mode.c                             modes/spv3        port-game
+
+# port/common/modes/spv3/host
+port/common/modes/spv3/host/spv3_installer.c                        modes/spv3        platform
+port/common/modes/spv3/host/spv3_updates.c                          modes/spv3        platform
+
 # port/common/modes/stubbs/game
 port/common/modes/stubbs/game/stubbs_campaign.c                     modes/stubbs      port-game
 port/common/modes/stubbs/game/stubbs_engine.c                       modes/stubbs      port-game
@@ -256,6 +264,7 @@ port/common/server/host/server_moderation.c                         server      
 port/common/server/host/server_platform.c                           server            server-host
 port/common/server/host/server_reports.c                            server            director
 port/common/server/host/server_shared_bans.c                        server            director
+port/common/server/host/server_votes.c                              server            director
 port/common/server/host/server_windows.c                            server            server-host
 
 # port/common/ui/game
@@ -329,6 +338,7 @@ port/linux/game/ai_nav.c                                            gameplay    
 port/linux/game/ambient_emitter_lighting.c                          render            port-game
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
+port/linux/game/appearance_sync.c                                   delta             port-game
 port/linux/game/audio_probe.c                                       debug-tools       port-game
 port/linux/game/authored_emitter_lighting.c                         render            port-game
 port/linux/game/browser_screen.c                                    online-core       port-game
@@ -348,12 +358,14 @@ port/linux/game/determinism_check.c                                 debug-tools 
 port/linux/game/developer_flames.c                                  delta             port-game
 port/linux/game/direct_join.c                                       online-core       port-game
 port/linux/game/discord_game.c                                      services          port-game
+port/linux/game/films.c                                             delta             port-game
+port/linux/game/first_person_body.c                                 render            port-game
+port/linux/game/first_person_body_rules.c                           render            port-game
 port/linux/game/game_events.c                                       services          port-game
 port/linux/game/game_list_claims.c                                  online-core       port-game
 port/linux/game/game_stats.c                                        services          port-game
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/appearance_sync.c                             modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/fsb_celt.c                                    modes/halo2       halo2-celt
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
@@ -408,8 +420,10 @@ port/linux/game/halo2/h2_machine_riders.c                           modes/halo2 
 port/linux/game/halo2/h2_map_picture.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_map_source.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_match.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_match_loadout.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_materials.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_materials_render.c                         modes/halo2       halo2
+port/linux/game/halo2/h2_betrayal.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_medals.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_medals_protocol.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_memory_files.c                             modes/halo2       halo2
@@ -448,6 +462,8 @@ port/linux/game/halo2/h2_sound_codec.c                              modes/halo2 
 port/linux/game/halo2/h2_spec_play.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_spec_probe.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_state_trace.c                              modes/halo2       halo2
+port/linux/game/halo2/h2_stencil_shadows.c                          modes/halo2       halo2
+port/linux/game/halo2/h2_stencil_volume.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_sun_shadows.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_tag_dump.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_tag_map.c                                  modes/halo2       halo2
@@ -481,9 +497,14 @@ port/linux/game/halo2/h3_emblem.c                                   modes/halo2 
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_film.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_host_migration.c                           modes/halo2       halo2
+port/linux/game/halo2/h3_import.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_online.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
+port/linux/game/halo2/h3_map_variant.c                              modes/halo2       halo2
+port/linux/game/halo2/h3_map_variant_net.c                          modes/halo2       halo2
+port/linux/game/halo2/h3_package.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_saved_files.c                              modes/halo2       halo2
 port/linux/game/halo2/h3_results.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_font.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_forge.c                                    modes/halo2       halo2
@@ -514,6 +535,7 @@ port/linux/game/halo2/h3_objphys.c                                  modes/halo2 
 port/linux/game/halo2/h3_pause.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_report.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sandbox.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_social.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_armor.c                                    modes/halo2       halo2
@@ -573,18 +595,24 @@ port/linux/game/halo2/h3_ai_round2.c                                modes/halo2 
 port/linux/game/halo2/h3_foliage.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sound1.c                                   modes/halo2       halo2
 port/linux/game/halo2/hud1_zoom.c                                   modes/halo2       halo2
-port/linux/game/halo2/title_profile.c                               modes/halo2       halo2
 port/linux/game/halo2/workshop_map_list.c                           modes/halo2       halo2
 
 # port/linux/game/halo3
+port/linux/game/halo3/h3_placement_rules.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
+port/linux/game/halo3/h3_damage_response.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
 port/linux/game/halo3/h3_settle.c                                   modes/halo3       halo2
 port/linux/game/halo3/h3_sound_mirror.c                             modes/halo3       halo2
 port/linux/game/halo3/h3_sound_pack.c                               modes/halo3       halo2
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
 port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
+port/linux/game/halo3/h3_hitreg.c                                   modes/halo3       halo2
+
+# port/linux/game/reach (built only with configure.py --reach)
+port/linux/game/reach/reach_geometry.c                              modes/reach       reach
+port/linux/game/reach/reach_level.c                                 modes/reach       reach
 
 port/linux/game/halo2_mode.c                                        modes/halo2       port-game       pthreads
 port/linux/game/headhunter.c                                        gameplay          port-game
@@ -640,14 +668,14 @@ port/linux/game/render_interpolation.c                              render      
 port/linux/game/report_player.c                                     online-core       port-game
 port/linux/game/rocket_lighting.c                                   render            port-game
 port/linux/game/script_rcon.c                                       lua               port-game
+port/linux/game/second_screen.c                                     platform/android  port-game
 port/linux/game/server_browser.c                                    online-core       port-game
 port/linux/game/shield_look.c                                       render            port-game
-port/linux/game/spv3_initc.c                                        modes/spv3        port-game
-port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
 port/linux/game/team_change.c                                       online-core       port-game
 port/linux/game/tick_overlap.c                                      platform/core     port-game
+port/linux/game/title_profile.c                                     delta             port-game
 port/linux/game/titles.c                                            online-core       port-game
 port/linux/game/view_dark.c                                         render            port-game
 port/linux/game/voice_game.c                                        delta             port-game
@@ -777,8 +805,6 @@ port/linux/src/server_names.c                                       online-core 
 port/linux/src/service_record.c                                     delta             platform
 port/linux/src/settings_rows.c                                      ui                platform
 port/linux/src/social.c                                             delta             platform
-port/linux/src/spv3_installer.c                                     modes/spv3        platform
-port/linux/src/spv3_updates.c                                       modes/spv3        platform
 port/linux/src/steam_bridge_api.c                                   steam             platform
 port/linux/src/steam_bridge_cmd.c                                   steam             platform
 port/linux/src/steam_bridge_find.c                                  steam             platform

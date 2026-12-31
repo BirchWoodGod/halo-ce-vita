@@ -22,6 +22,7 @@ a preset of its own the same way (config_lighting_shown).
 #include "steam_client_bridge.h"
 #ifdef HALO_HALO2
 #include "halo2_files.h"
+#include "../game/halo2/h2_stencil_shadows.h"
 #endif
 #include "workshop_decisions.h"
 #include "port_config.h"
@@ -283,6 +284,11 @@ static const char *const paddle_choices[] = { "none", "a", "b", "x", "y", "black
 static const char *const paddle_names[] = { "NONE", "A", "B", "X", "Y", "BLACK", "WHITE", "LEFT TRIGGER",
 	"RIGHT TRIGGER", "LEFT STICK", "RIGHT STICK", "BACK", "START", "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT",
 	"D-PAD RIGHT", NULL };
+#if defined(HALO_ANDROID)
+/* (display.second_screen: second_screen.c, SecondScreen.java) */
+static const char *const second_screen_choices[] = { "off", "tracker", "scoreboard", "map", "chat", NULL };
+static const char *const second_screen_names[] = { "OFF", "MOTION TRACKER", "SCOREBOARD", "MAP", "CHAT", NULL };
+#endif
 static const char *const theme_names[] = { "HALO BLUE", "DASHBOARD GREEN", "VISOR ORANGE", "LIVE ORANGE", "CHUPATHINGY RED", NULL };
 /* the Chupathingy menus' settings pages' own values (Video, Audio and
 Network Setup, menu_screens.c), as tools/port_settings.py has them for the
@@ -399,6 +405,13 @@ static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL 
 static const char *const touch_controls_choices[] = { "on", "off", "auto", NULL };
 static const char *const touch_controls_names[] = { "ON", "OFF", "AUTO", NULL };
 #endif
+#ifdef HALO_HALO2
+/* (halo2.shadows' stencil tier, a look to try: STENCIL SHADOWS. Off is the
+setting's default, Halo 2's own shadows; its other tiers are config.toml's
+alone, h2_shadows.h) */
+static const char *const stencil_shadows_choices[] = { "", "stencil", NULL };
+static const char *const stencil_shadows_names[] = { "OFF", "ON", NULL };
+#endif
 static const char *const show_hide_choices[] = { "true", "false", NULL };
 static const char *const show_hide_names[] = { "SHOW", "HIDE", NULL };
 
@@ -478,9 +491,15 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "NET INFO", "display.net_info", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "KILL FEED", "display.kill_feed", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
+#ifdef HALO_HALO2
+	/* (NOT SUPPORTED where it can't draw: settings_row_unavailable) */
+	{ _in_display | _in_guide, "STENCIL SHADOWS", "halo2.shadows", _kind_choices, stencil_shadows_choices,
+	  stencil_shadows_names, 0, 0 },
+#endif
 #if !defined(HALO_CONSOLE) && !defined(HALO_GL_ES)
 	{ _in_display | _in_guide, "BRIGHTNESS", "display.gamma", _kind_choices, brightness_choices, brightness_names,
 	  0, 0 },
@@ -507,6 +526,9 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "CROSSHAIR", "display.crosshair_position", _kind_choices, crosshair_position_choices,
 	  crosshair_position_names, 0, 0 },
 	{ _in_display | _in_guide, "WEAPON MODEL", "display.first_person_weapon", _kind_toggle, NULL, NULL, 0, 0 },
+#ifndef HALO_XBOX_CONSOLE
+	{ _in_display | _in_guide, "FIRST-PERSON LEGS", "display.first_person_legs", _kind_toggle, NULL, NULL, 0, 0 },
+#endif
 
 #ifdef HALO_LAUNCHER
 	{ _in_audio, "OUTPUT", "audio.device", _kind_audio_devices, NULL, NULL, 1, 0 },
@@ -627,6 +649,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "LOWER WHEN HOT", "tuning.heat_resolution", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "STEADY SPEED", "tuning.sustained_performance", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "SWAP A/B", "input.swap_ab", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "SECOND SCREEN", "display.second_screen", _kind_choices, second_screen_choices, second_screen_names, 0, 0 },
 #endif
 	{ _in_guide, "PADDLE P1", "input.paddle_1", _kind_choices, paddle_choices, paddle_names, 0, 0 },
 	{ _in_guide, "PADDLE P2", "input.paddle_2", _kind_choices, paddle_choices, paddle_names, 0, 0 },
@@ -734,6 +757,13 @@ static void current(const char *key, char *text, int size)
 	if (!strcmp(key, "audio.spatial") && config_audio_spatial_word())
 	{
 		snprintf(text, (size_t)size, "%s", config_audio_spatial_word());
+		return;
+	}
+	/* (RENDERER: what draws, Direct3D 11 on NVIDIA while it follows the
+	default, config_renderer_shown) */
+	if (!strcmp(key, "display.renderer") && config_setting_kind(key) >= 0)
+	{
+		snprintf(text, (size_t)size, "%s", config_renderer_shown());
 		return;
 	}
 	if (!config_text(key, text, (size_t)size))
@@ -1278,13 +1308,13 @@ static const char *const display_lines[] =
 	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
 	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
 	"display.metal_hud",
-	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
-	"display.kill_feed",
-	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks",
+	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.net_info",
+	"display.scoreboard_icons", "display.kill_feed",
+	"#EFFECTS", "display.first_person_weapon", "display.first_person_legs", "display.camo_weapon_fix", "display.plasma_sparks",
 	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
 	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
-	"#LIGHTING", "display.lighting", "display.ray_tracing", "display.ray_tracing_quality",
+	"#LIGHTING", "display.lighting", "halo2.shadows", "display.ray_tracing", "display.ray_tracing_quality",
 	NULL
 };
 static const char *const sound_lines[] =
@@ -1354,6 +1384,7 @@ static const char *const steam_deck_lines[] =
 and the speed's, android64_handheld.c) */
 static const char *const handheld_lines[] =
 {
+	"#SCREENS", "display.second_screen",
 	"#HEAT", "tuning.heat_resolution", "tuning.sustained_performance",
 	"#CONTROLLER", "input.swap_ab", "input.paddle_1", "input.paddle_2", "input.paddle_3", "input.paddle_4",
 	NULL
@@ -1463,9 +1494,21 @@ static int forced(const struct settings_row *row)
 		config_override_note(row->key) != NULL;
 }
 
+/* (STENCIL SHADOWS where the stencil tier can't draw: on OpenGL, or on
+Android, h2_stencil_shadows.h; NULL for any other row) */
+static const char *stencil_unsupported(const char *key)
+{
+#ifdef HALO_HALO2
+	return !strcmp(key, "halo2.shadows") ? h2_stencil_shadows_unsupported() : NULL;
+#else
+	(void)key;
+	return NULL;
+#endif
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
-	if (clips_unavailable(row->key) || forced(row))
+	if (clips_unavailable(row->key) || forced(row) || stencil_unsupported(row->key))
 		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
@@ -1583,7 +1626,7 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 	One a title holds shows the value it has: below) */
 	if (settings_row_unavailable(row) && !forced(row))
 	{
-		snprintf(text, (size_t)size, "UNAVAILABLE");
+		snprintf(text, (size_t)size, "%s", stencil_unsupported(row->key) ? "NOT SUPPORTED" : "UNAVAILABLE");
 		return;
 	}
 	row_current(row, value, sizeof(value));
@@ -1635,6 +1678,11 @@ const char *settings_row_note(const struct settings_row *row)
 
 	if (clips_unavailable(row->key))
 		return "CLIPS: NOT AVAILABLE";
+	if (stencil_unsupported(row->key))
+	{
+		snprintf(note, sizeof(note), "%s: %s", settings_row_label(row), stencil_unsupported(row->key));
+		return note;
+	}
 	/* (a title holds it: ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER) */
 	if (forced(row))
 	{
@@ -1819,6 +1867,8 @@ static const struct
 	  "The reticle's size. 100% is the Xbox's." },
 	{ "display.first_person_weapon",
 	  "Draw your weapon and arms. Off hides them." },
+	{ "display.first_person_legs",
+	  "See your own legs when you look down. Maps with their own (SPV3) keep theirs." },
 	{ "display.resolution_scaling",
 	  "Native draws at full resolution. Original draws at 640x480 and scales it up." },
 	{ "display.shadow_resolution",
@@ -1907,6 +1957,8 @@ static const struct
 	  "A soft glow around lights and bright things." },
 	{ "display.glow_intensity",
 	  "How strong the glow is." },
+	{ "halo2.shadows",
+	  "Halo 2: hard shadows cast from the models' own shapes." },
 	{ "display.ray_tracing",
 	  "Ray-traced sun shadows of characters and vehicles, and AO." },
 	{ "display.ray_tracing_quality",
@@ -2254,6 +2306,8 @@ static const struct
 	{ "display.console_height", "CONSOLE HEIGHT", "How much of the screen the drop-down console covers.",
 	  "0.25|0.35|0.45|0.55|0.65|0.75|0.9", "0.25=25%|0.35=35%|0.45=45%|0.55=55%|0.65=65%|0.75=75%|0.9=90%", NULL },
 	{ "display.skip_intro", "SKIP INTRO", "Go straight to the main menu.", NULL, NULL, NULL },
+	{ "display.lod_by_distance", "DETAIL BY DISTANCE", "Detail stays put as you turn. Off: the Xbox's.", NULL, NULL,
+	  NULL },
 	{ "display.match_timer_position", "TIMER POSITION", "Where the match timer sits.", NULL,
 	  "bottom_right=BOTTOM RIGHT", NULL },
 	{ "display.medals", "MEDALS ON HUD", "Show medals on the HUD as you earn them.", NULL, NULL, NULL },
@@ -2307,7 +2361,7 @@ static const struct
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
 	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
 	  NULL },
-	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
+	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
 	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
 	  NULL, NULL, NULL },
@@ -2427,6 +2481,26 @@ static const struct
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
 	{ "game.forge_full_list", "FORGE FULL LIST", "Every object the map has, and other maps'.", NULL, NULL, NULL },
+#ifdef HALO_HALO2
+	{ "game.forge_hosted", "FORGE HOSTED GAMES", "Halo 3: a game hosted for others is Forge, edited together.", NULL,
+	  NULL, NULL },
+	{ "game.forge_halo3_menus", "FORGE HALO 3 MENUS", "Halo 3: Halo 3's own Forge screens and HUD, or this engine's.", NULL,
+	  NULL, NULL },
+	{ "game.forge_camera_panning", "FORGE CAMERA PANNING", "Halo 3: the right stick keeps the monitor level, held or toggled.",
+	  "hold|toggle", NULL, NULL },
+	{ "game.forge_camera_speed", "FORGE CAMERA SPEED", "Halo 3: how fast the monitor flies.",
+	  "slow|normal|fast|very_fast", NULL, NULL },
+	{ "game.forge_camera_thrust", "FORGE CAMERA THRUST", "Halo 3: how much the left trigger speeds the monitor.",
+	  "slow|normal|fast", NULL, NULL },
+#endif
+	{ "game.forge_multi_select", "FORGE MULTI-SELECT", "Back with A, X, Y, RB, B or LB selects objects to move as one.", NULL,
+	  NULL, NULL },
+	{ "game.forge_magnets", "FORGE MAGNETS", "An object let go meets the nearest snap point of the object beside it.", NULL,
+	  NULL, NULL },
+	{ "game.forge_magnets_shown", "FORGE MAGNETS SHOWN", "Mark the points that will meet while an object is held.", NULL,
+	  NULL, NULL },
+	{ "game.forge_magnet_strength", "FORGE MAGNET STRENGTH", "How close two points must be to meet.",
+	  "weak|medium|strong", NULL, NULL },
 	{ "game.forge_held_facing", "FORGE FACING", "Keep a held object's facing, or turn it with the view.",
 	  "keep|view", NULL, NULL },
 	{ "game.workshop_item_limit_mb", "WORKSHOP ITEM LIMIT", "The largest Workshop item the game downloads.",
@@ -2525,8 +2599,6 @@ static const struct
 	  "%" },
 	{ "network.coop_enemies_multiplier", "ENEMY SQUADS", "With Multiplier: how much larger each squad is.",
 	  "2|3|4|6|8|12|16|24|32", NULL, "X" },
-	{ "network.share_profile", "SHARE MY PROFILE", "Show your verified Delta name to Chupathingy players.", NULL, NULL,
-	  NULL },
 	{ "network.workshop_downloads_limit_mb", "WORKSHOP LIMIT", "With Always: bigger items ask first.",
 	  "256|512|1024|2048|4096|8192", NULL, " MB" },
 	{ "network.map_share", "MAP SHARING", "Hand your game's CE map to players who need it.", NULL, NULL, NULL },
@@ -2585,6 +2657,8 @@ static const struct
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
 	{ "display.duct_tape_logo", "a main menu secret" },
+	/* (MCC maps' nav point trail: a map may turn it on itself) */
+	{ "game.mcc_nav_points", "config.toml only" },
 	/* (the Steam Link's performance mode: PRESET's) */
 	{ "display.performance_mode", "PRESET sets it" },
 	{ "display.performance_lines", "PRESET sets it" },
@@ -2599,9 +2673,13 @@ static const struct
 	{ "network.host_platform_limits", "for testing" },
 	{ "network.ce_servers", "not finished: the console's ce_connect" },
 	{ "network.opensauce_coop", "not finished" },
+	{ "network.game_files_test", "for testing" },
+	{ "films.record", "not finished: films play back in a later step" },
+	{ "films.keep", "not finished: films play back in a later step" },
 	/* (a dedicated server's Delta Stats) */
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
+	{ "network.events_tracks", "a dedicated server's" },
 	{ "network.events_part_minutes", "a dedicated server's" },
 	{ "mpbots.dedicated", "a dedicated server's" },
 	/* (a number typed in: Server Setup's PORT has it in the menus) */

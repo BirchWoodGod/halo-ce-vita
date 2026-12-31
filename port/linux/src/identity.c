@@ -311,6 +311,26 @@ int identity_check_grant(const unsigned char *data, int size, const struct ident
 	return in_date(grant->issued, grant->expires, now);
 }
 
+int identity_check_account_grant(const unsigned char *grant_data, const unsigned char *issuer_data,
+	const unsigned char (*roots)[IDENTITY_KEY_SIZE], int root_count, unsigned long now, int title,
+	const unsigned char *account, struct identity_grant *grant)
+{
+	struct identity_issuer issuer;
+	int result;
+
+	if (!grant_data || !issuer_data || !account)
+		return IDENTITY_MALFORMED;
+	result = identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, now, &issuer);
+	if (result != IDENTITY_OK)
+		return result;
+	result = identity_check_grant(grant_data, IDENTITY_GRANT_SIZE, &issuer, now, grant);
+	if (result != IDENTITY_OK)
+		return result;
+	if (grant->title != title || memcmp(grant->account, account, IDENTITY_ID_SIZE))
+		return IDENTITY_NOT_MINE;
+	return IDENTITY_OK;
+}
+
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked)
 {
 	int count, index;
@@ -913,6 +933,12 @@ void identity_have_certificate(struct identity_state *state, const struct identi
 	state->failures = 0;
 	state->busy_failures = 0;
 	state->day_tries = 0;
+}
+
+void identity_saved_certificate_taken(struct identity_state *state, unsigned long now)
+{
+	if (state->has_certificate && now > state->issued + IDENTITY_LATER && now < state->refresh_at)
+		state->refresh_at = now;
 }
 
 /* a wait that doubles from first to IDENTITY_LATER with each count */

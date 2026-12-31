@@ -385,10 +385,25 @@ in a title, or the account's own roles.
   issuer's validity, the clock's grace), against the issuer certificate and
   the root keys alone, so offline and on system link too; the account must
   be the one the player proves. It lasts no longer than the certificate.
+- **A joiner's grant, to its host** (Halo 3 mode; kind 58, direction 2,
+  [registry.md](registry.md)). In the lobby a joiner tells the host each
+  local player's Halo 3 grant with the issuer certificate it came with,
+  every 2 seconds, and an all-zero record once when a player no longer has
+  one. The host keeps it through the game and never takes the bits on the
+  joiner's word: it checks the CISS against the home network's root keys,
+  the CGRT against that issuer, both in date, title 3, and the account
+  against the player's checked card (`delta_peer_game_player_grant`). The
+  card must be bound in an internet game and of this network, as for the
+  account marks; on system link a checked card counts unbound. A grant that
+  doesn't check opens nothing, and the host puts base in place of the
+  pieces it doesn't open (`h3_armor.c`). A host without this drops
+  direction 2, and joiners' granted pieces are base there, as before.
 - Halo 3's unlock bits, never reused: `0x1` the staff chest, `0x2` Recon;
   `0x100` to `0x8000` the pieces held for achievements (Security, Katana,
   Mark V, ODST, Rogue, Scout, Ascetic, Commando), each opening its own
-  piece. Roles (title 0): `0x1` Pro.
+  piece; `0x10000` to `0x80000` Hayabusa's four parts (helmet, left shoulder,
+  right shoulder, body), granted for wearing the Discord server tag. Roles
+  (title 0): `0x1` Pro.
 
 ## Devices
 

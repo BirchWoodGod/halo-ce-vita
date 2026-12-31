@@ -102,7 +102,7 @@ until it is fixed.
 | `sv_warn <player> <reason>` | A warning in the player's game (a Chupathingy game shows it; any warning is in the audit file). |
 | `sv_mute <player> [minutes]`, `sv_unmute <player>` | A player's chat lines not passed on (until they leave, or for a while), and on again. |
 | `sv_say <text>` | A server message in every Chupathingy player's chat. |
-| `sv_kick <player> [reason]`, `sv_ban <player> [duration] [reason]` | As before, with a reason. A Chupathingy player sees it as their game drops them. A ban also names the Delta accounts and device the player's game proved bound to this server, and a machine that proves a banned account or device later is dropped. This only reaches players who share their profile; address and hardware id bans reach everyone. |
+| `sv_kick <player> [reason]`, `sv_ban <player> [duration] [reason]` | As before, with a reason. A Chupathingy player sees it as their game drops them. A ban also names the Delta accounts and device the player's game proved bound to this server, and a machine that proves a banned account or device later is dropped. This only reaches players signed in to Delta; address and hardware id bans reach everyone. |
 | `sv_team <player> <red\|blue>` | Moves a player to a team (a team game); the control panel's To Red and To Blue. |
 
 ### In the game
@@ -282,6 +282,10 @@ server set to OpenCE's protocol alone (`HALO_NET_PROTOCOL=opence`) has no Delta 
 `delta_only` lets everyone in there. The log says which machine was told and
 dropped, never who or from where.
 
+While it's on, the server's game list entry says so (`delta_only=1` in its
+announcement), so the list can show the game as Delta only before a Legacy
+player tries to join, and Chupathingy players are told in the host's rules.
+
 ### One ban list for all your servers
 
 If you run several servers, a cheater banned on one can just join the
@@ -428,6 +432,34 @@ file, by "betrayal limit", "team damage limit" or "afk limit", with the
 player's name and why; no address. `sv_set betrayal_kick 3`,
 `sv_set team_damage_kick 20` and `sv_set afk_kick_minutes 5` (or the
 panel's Settings) change them at once.
+
+### Chat votes
+
+Players can vote to kick a player, shuffle the teams or end the game, each
+kind off unless the server turns it on (Halo's own games had none):
+
+- `!kick <player>` (`vote_kick`), `!shuffle` (`vote_shuffle`, team games
+  only) and `!endgame` (`vote_end_game`) start a vote. The player who
+  starts it votes yes; everyone else says `!yes` or `!no`. Everyone sees
+  the vote start, a reminder 10 seconds before the end, and how it ended.
+- It passes once `vote_percent` of the players said yes (60 unless set,
+  rounded up), and fails when `vote_seconds` are up (30) or it can no
+  longer pass. The player a kick is about can't vote and isn't counted.
+- A vote needs `vote_minimum_players` Chupathingy players (3), one vote
+  runs at a time, and a player waits `vote_cooldown` seconds (60) before
+  starting another.
+- Only Chupathingy players start a vote or vote. Players on other builds
+  (OpenCE's, Custom Edition's) can be voted out, but their chat can't be
+  told from someone else's, so they don't vote.
+- A kick that passes runs as `sv_kick <player> "Voted out"`, or as
+  `sv_ban <player> <minutes>m "Voted out"` while `vote_kick_ban_minutes`
+  is above 0 (5 unless set), so the player can't walk straight back in. An
+  end game runs `sv_end_game`; a shuffle evens the teams out at random and
+  tells each player their team. Each start and each pass is in the log and
+  the audit file, by "vote".
+- An OP's `!kick` is still their own command: it kicks at once.
+
+`sv_set vote_kick true` (or the panel's Settings) turns a kind on at once.
 
 ### Reserved names
 
@@ -649,11 +681,11 @@ page. The server dials out to the site: no port to open, and it works
 behind any router.
 
 1. On the server's console (or the panel's Settings, as owner): `sv_link`.
-   The server prints a link, `https://stats.chupathingy.org/servers/link?code=<code>`
+   The server prints a link, `https://chupathingy.org/account/servers/add?code=<code>`
    (the panel shows it too, with a button to copy it).
 2. Open it, signed in to the site, and confirm (the code is good once, for
-   30 minutes, as the console says; it can also be typed in at Servers, Link
-   a server). The panel
+   30 minutes, as the console says; it can also be typed in at Add a server, in
+   your account). The panel
    shows "Linked" by itself.
 3. On the server's page on the site, give other accounts a role: moderator
    or admin. Their games' moderator keys (from Link Profile) come with the

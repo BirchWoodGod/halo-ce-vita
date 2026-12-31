@@ -159,6 +159,10 @@ const char *browser_files_set(int title);
 /* whether this copy's files of the title have the Xbox's Halo 2 map packs' maps (Halo 2 alone): the
 matchmaking set HALO2_FILES_SET_MAP_PACKS, "h2packs" */
 int browser_files_map_packs(int title);
+/* the sets a title's matchmaking says this copy has (Halo 2, Halo 3): its
+files' set, with Halo 2's map packs and Halo 3's cross-set mark; 1, or 0
+(out "") when its files aren't known yet or the title has none */
+int browser_files_match_sets(int title, char *out, int size);
 /* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
 when not said */
 const char *browser_files_tag(const char *files);
@@ -244,16 +248,20 @@ known), or NULL */
 void browser_report_game(int teams, int red_score, int blue_score, int duration_seconds,
 	const struct browser_report_player *players, int count, const char *extra);
 
-/* a game this machine joined through an invite that ended: its report as
+/* a game this machine joined that ended: its report as
 this machine saw it (the host's statistics and scores, which every client
 is sent, and what this machine's own game saw of the kills), sent to the
 list server with this copy's player key, whoever hosted the game (a host of
 the game list's own builds reports it too; one of other builds does not),
 so that the server can record the games of hosts that do not report
 (port/linux/game/game_stats.c). extra: the report's other JSON members (the
-map, the game type, the reporting player, ...). 1 if it is to be sent, 0
-if not (no list server, reports of joined games off, or a game not joined
-through an invite). */
+map, the game type, the reporting player, ...). The report names its game
+by the invite it was joined through, else, for a host with no Delta session
+(a Legacy build's) joined at an internet address (from the list, by its
+address, by a server's change of game), by "game_key": the hash of that
+address and port (legacy_game_key_rules.h). 1 if it is to be sent, 0 if not
+(no list server, reports of joined games off, or a game with neither: a
+Delta host's joined another way, a system link game). */
 int browser_client_report(int teams, int red_score, int blue_score, int duration_seconds,
 	const struct browser_report_player *players, int count, const char *extra);
 
@@ -518,6 +526,9 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* whether this player's voice chat is on, said with the activity (another
+title's only: Halo 2's friend record's voice flag, delta_presence.h) */
+void browser_presence_voice(int on);
 /* the members a title adds after the activity (delta_presence_detail_fields'
 text, "" none), sent with the next activity of that title */
 void browser_presence_detail(int title, const char *members);
@@ -628,6 +639,10 @@ enum
 	BROWSER_CLIP_FAILED,
 };
 int browser_clip_upload(const char *path, const unsigned char *token);
+/* a GET of url with this device's token (Authorization: Delta): its HTTP
+status, 401 when there is no token to send; its body in response, its
+length in *length. The browser thread's (the game files' test channel) */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size);
 int browser_clip_state(void);
 /* the clips in <data root>/clips (capture's: *.mp4 no bigger than the site
 takes), newest first, at most most (16): their paths and file names; the
@@ -674,8 +689,10 @@ search as last heard into match, when its serial is not *serial; 1 when the
 site has matchmaking (FIND GAME shows), else 0 */
 struct social_match;
 int browser_match_get(struct social_match *match, int *serial);
-/* the playlists asked for again soon (the Guide opened) */
+/* the playlists asked for again soon (the Guide opened), or at once (a
+matchmaking screen opened with none this copy can play) */
 void browser_match_list(void);
+void browser_match_list_now(void);
 /* an action ("search" a playlist ID, "cancel", "joined" or "failed" a match
 ID), with the local players and a copy with no profile's game name; one at a
 time (0 if one is waiting to go). Its result as browser_social_result's */

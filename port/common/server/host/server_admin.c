@@ -60,6 +60,8 @@ void chat_host_set_cooldown(int seconds);
 void chat_host_set_legacy(int legacy);
 int chat_host_legacy(void);
 int chat_host_cooldown(void);
+void chat_host_set_cooldown_grows(int grows);
+int chat_host_cooldown_grows(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);
 void chat_host_set_welcome_everyone(int everyone);
@@ -103,6 +105,14 @@ boolean server_delta_only(void);
 #ifdef HALO_SERVER
 /* (the join history's, server_identity.h) */
 #include "../../../linux/host/server_identity.h"
+#include "../../../linux/host/server_votes.h"
+
+/* a chat vote setting's kind (server_votes.h) */
+static int vote_kind_bit(int setting)
+{
+	return setting == SERVER_SETTING_VOTE_KICK ? SERVER_VOTES_KICK : setting == SERVER_SETTING_VOTE_SHUFFLE ?
+		SERVER_VOTES_SHUFFLE : setting == SERVER_SETTING_VOTE_END_GAME ? SERVER_VOTES_END_GAME : 0;
+}
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
@@ -1747,6 +1757,9 @@ static void setting_now(
 	case SERVER_SETTING_CHAT_FILTER: snprintf(text, (size_t)size, "%s", chat_host_filter() ? "true" : "false"); break;
 	case SERVER_SETTING_WELCOME: snprintf(text, (size_t)size, "%s", chat_host_welcome()); break;
 	case SERVER_SETTING_CHAT_COOLDOWN: snprintf(text, (size_t)size, "%d", chat_host_cooldown()); break;
+	case SERVER_SETTING_CHAT_COOLDOWN_GROWS:
+		snprintf(text, (size_t)size, "%s", chat_host_cooldown_grows() ? "true" : "false");
+		break;
 	case SERVER_SETTING_CHAT_LEGACY: snprintf(text, (size_t)size, "%s", chat_host_legacy() ? "true" : "false"); break;
 	case SERVER_SETTING_OPENCE_WELCOME:
 		snprintf(text, (size_t)size, "%s", chat_host_opence_welcome() ? "true" : "false");
@@ -1825,6 +1838,20 @@ static void setting_now(
 	case SERVER_SETTING_CE_WELCOME: snprintf(text, (size_t)size, "%s", server_ce_welcome()); break;
 	case SERVER_SETTING_BAN_SHARE: snprintf(text, (size_t)size, "%s", server_bans_sharing() ? "true" : "false"); break;
 	case SERVER_SETTING_DELTA_ONLY: snprintf(text, (size_t)size, "%s", server_delta_only() ? "true" : "false"); break;
+	case SERVER_SETTING_VOTE_KICK:
+	case SERVER_SETTING_VOTE_SHUFFLE:
+	case SERVER_SETTING_VOTE_END_GAME:
+		snprintf(text, (size_t)size, "%s", (server_votes_kinds() & vote_kind_bit(setting)) ? "true" : "false");
+		break;
+	case SERVER_SETTING_VOTE_SECONDS: snprintf(text, (size_t)size, "%d", server_votes_seconds()); break;
+	case SERVER_SETTING_VOTE_PERCENT: snprintf(text, (size_t)size, "%d", server_votes_percent()); break;
+	case SERVER_SETTING_VOTE_MINIMUM_PLAYERS: snprintf(text, (size_t)size, "%d", server_votes_minimum_players()); break;
+	case SERVER_SETTING_VOTE_COOLDOWN: snprintf(text, (size_t)size, "%d", server_votes_cooldown()); break;
+	case SERVER_SETTING_VOTE_KICK_BAN_MINUTES: snprintf(text, (size_t)size, "%d", server_votes_kick_ban_minutes()); break;
+	case SERVER_SETTING_MAP_VOTE: snprintf(text, (size_t)size, "%s", server_votes_ballot() ? "true" : "false"); break;
+	case SERVER_SETTING_MAP_VOTE_CHOICES: snprintf(text, (size_t)size, "%d", server_votes_ballot_choices()); break;
+	case SERVER_SETTING_MAP_VOTE_SECONDS: snprintf(text, (size_t)size, "%d", server_votes_ballot_seconds()); break;
+	case SERVER_SETTING_MAP_VOTE_REVOTES: snprintf(text, (size_t)size, "%d", server_votes_ballot_revotes()); break;
 	case SERVER_SETTING_JOIN_HISTORY:
 		snprintf(text, (size_t)size, "%s", server_identity_join_history() ? "true" : "false");
 		break;
@@ -1972,6 +1999,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_CHAT || setting == SERVER_SETTING_CHAT_FILTER ||
 		setting == SERVER_SETTING_WELCOME || setting == SERVER_SETTING_POSTGAME_SECONDS ||
 		setting == SERVER_SETTING_SKIP_LOBBY || setting == SERVER_SETTING_CHAT_COOLDOWN ||
+		setting == SERVER_SETTING_CHAT_COOLDOWN_GROWS ||
 		setting == SERVER_SETTING_PLAYLIST_SHUFFLE || setting == SERVER_SETTING_CHAT_LEGACY ||
 		setting == SERVER_SETTING_TEAM_CHANGE || setting == SERVER_SETTING_TEAM_CHANGE_MARGIN ||
 		setting == SERVER_SETTING_GAMESPY_LISTING || setting == SERVER_SETTING_GAMESPY_PORT ||
@@ -1986,6 +2014,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_ALLOW_SHIELD_LOOK || setting == SERVER_SETTING_KILL_FEED ||
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_DELTA_ONLY ||
+		(setting >= SERVER_SETTING_VOTE_KICK && setting <= SERVER_SETTING_MAP_VOTE_REVOTES) ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
 		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_HIT_MELEE_CHECK) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
@@ -2101,7 +2130,8 @@ boolean server_admin_set(
 			"the playlist is set with sv_playlist_use");
 		if (setting < 0)
 			command_output_printf(output, "(name, maximum_players, minimum_players, idle_limit, public, name_filter, "
-				"chat, chat_filter, welcome, postgame_seconds, skip_lobby, chat_cooldown, team_change, "
+				"chat, chat_filter, welcome, postgame_seconds, skip_lobby, chat_cooldown, chat_cooldown_grows, "
+				"team_change, "
 				"team_change_margin, playlist_shuffle, chat_legacy, gamespy_listing, gamespy_port, ce_joins, "
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
@@ -2116,7 +2146,9 @@ boolean server_admin_set(
 				"flag_kills_per_minute, flag_headshot_share_action, flag_refused_share_action, flag_no_sight_action, "
 				"flag_kills_per_minute_action, flag_ban_minutes, hit_region_check, hit_shot_check, "
 				"hit_report_rate_percent, hit_report_burst_ms, hit_aim_cone, hit_explosion_check, "
-				"hit_melee_check, team_damage_kick, reserved_names, delta_only)\n");
+				"hit_melee_check, team_damage_kick, reserved_names, delta_only, vote_kick, vote_shuffle, vote_end_game, "
+				"vote_seconds, vote_percent, vote_minimum_players, vote_cooldown, vote_kick_ban_minutes, map_vote, "
+				"map_vote_choices, map_vote_seconds, map_vote_revotes)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2163,6 +2195,7 @@ boolean server_admin_set(
 			chat_host_set_welcome(change.welcome);
 		break;
 	case SERVER_SETTING_CHAT_COOLDOWN: chat_host_set_cooldown(change.values[setting]); break;
+	case SERVER_SETTING_CHAT_COOLDOWN_GROWS: chat_host_set_cooldown_grows(change.values[setting]); break;
 	case SERVER_SETTING_CHAT_LEGACY: chat_host_set_legacy(change.values[setting]); break;
 	case SERVER_SETTING_OPENCE_WELCOME:
 		chat_host_set_opence_welcome(change.values[setting], chat_host_opence_welcome_text());
@@ -2228,6 +2261,21 @@ boolean server_admin_set(
 	case SERVER_SETTING_CE_WELCOME: server_ce_set_welcome(change.ce_welcome); break;
 	case SERVER_SETTING_BAN_SHARE: server_bans_set_sharing(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_DELTA_ONLY: server_delta_only_set(change.values[setting] ? TRUE : FALSE); break;
+	case SERVER_SETTING_VOTE_KICK:
+	case SERVER_SETTING_VOTE_SHUFFLE:
+	case SERVER_SETTING_VOTE_END_GAME:
+		server_votes_set_kinds(change.values[setting] ? server_votes_kinds() | vote_kind_bit(setting) :
+			server_votes_kinds() & ~vote_kind_bit(setting));
+		break;
+	case SERVER_SETTING_VOTE_SECONDS: server_votes_set_seconds(change.values[setting]); break;
+	case SERVER_SETTING_VOTE_PERCENT: server_votes_set_percent(change.values[setting]); break;
+	case SERVER_SETTING_VOTE_MINIMUM_PLAYERS: server_votes_set_minimum_players(change.values[setting]); break;
+	case SERVER_SETTING_VOTE_COOLDOWN: server_votes_set_cooldown(change.values[setting]); break;
+	case SERVER_SETTING_VOTE_KICK_BAN_MINUTES: server_votes_set_kick_ban_minutes(change.values[setting]); break;
+	case SERVER_SETTING_MAP_VOTE: server_votes_set_ballot(change.values[setting] ? TRUE : FALSE); break;
+	case SERVER_SETTING_MAP_VOTE_CHOICES: server_votes_set_ballot_choices(change.values[setting]); break;
+	case SERVER_SETTING_MAP_VOTE_SECONDS: server_votes_set_ballot_seconds(change.values[setting]); break;
+	case SERVER_SETTING_MAP_VOTE_REVOTES: server_votes_set_ballot_revotes(change.values[setting]); break;
 	case SERVER_SETTING_JOIN_HISTORY:
 		server_identity_set_join_history(change.values[setting] ? TRUE : FALSE, server_identity_join_history_days());
 		break;

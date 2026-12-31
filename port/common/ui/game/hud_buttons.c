@@ -8,7 +8,9 @@ be, at its size, and the words around it keep their places: this draws
 the button the prompts' style names (input.button_style: the controller
 used last, or the Duke's, an Xbox pad's, a PlayStation's or a Switch's)
 there instead, in DKrumpp's flat look (he drew the gems for menus), with
-the overlay (ui_overlay_hud_button) on GL and bgfx alike.
+the overlay (ui_overlay_hud_button) on GL and bgfx alike. The overlay is
+drawn over the menus, so a menu's dim over the view (the pause menu's)
+darkens the buttons here by as much as it does the HUD (#4292).
 
 Only the buttons that have one: A, B, X, Y, the black and white buttons
 (RB and LB), the triggers, Start and Back. The d-pad and the sticks keep
@@ -21,6 +23,7 @@ halo_console_features.h) keep them all.
 
 #include "../../../linux/game/hud_buttons.h"
 
+#include "networking/network_connection.h" /* MAXIMUM_NUMBER_OF_LOCAL_PLAYERS */
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
 
@@ -50,6 +53,26 @@ void hud_buttons_view_origin(
 		if (screen_width > 640 && view_width > 0 && view_width < screen_width)
 			*x -= (float)((screen_width - 640) / 2 - (screen_width - 640) * view_width / screen_width / 2) * scale;
 	}
+}
+
+/* how bright each local player's view's HUD is under the menus' dims: the
+frame they were drawn, after the HUD (render.c), and the brightness they
+leave, all of them together */
+static long hud_buttons_dim_frame[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+static real hud_buttons_dim_brightness[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+void hud_buttons_view_dimmed(
+	short local_player_index,
+	real brightness)
+{
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+		return;
+	if (hud_buttons_dim_frame[local_player_index] != render.frame_index)
+	{
+		hud_buttons_dim_frame[local_player_index] = render.frame_index;
+		hud_buttons_dim_brightness[local_player_index] = 1.0f;
+	}
+	hud_buttons_dim_brightness[local_player_index] *= PIN(brightness, 0.0f, 1.0f);
 }
 
 #if defined(HALO_HD_BUTTONS) || defined(HALO_HANDHELD_PROMPT_BUTTONS)
@@ -99,7 +122,7 @@ boolean hud_buttons_draw(
 	int button = hud_buttons_ui_button(icon_index);
 	char const *label = NULL;
 	real scale, size, drawn, layout_x, layout_y;
-	unsigned int shade;
+	unsigned int shade, gray = 0xFF;
 
 #ifdef HALO_HANDHELD_PROMPT_BUTTONS
 	/* (a handheld's own buttons: always, whatever the setting - the one the player's layout puts the Xbox button on
@@ -125,11 +148,19 @@ boolean hud_buttons_draw(
 		(width * scale - drawn) * 0.5f;
 	layout_y = ((real)render.camera.viewport_bounds.y0 + top) * scale + (height * scale - size) * 0.5f;
 	shade = (unsigned int)(PIN(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+	/* (the overlay is drawn over the menus, so a dim over this view - the
+	pause menu's, drawn after the HUD in the frame before - darkens the
+	button here, as it does the HUD around it) */
+	if (render.local_player_index >= 0 && render.local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
+		render.frame_index - hud_buttons_dim_frame[render.local_player_index] <= 1)
+	{
+		gray = (unsigned int)(hud_buttons_dim_brightness[render.local_player_index] * 255.0f + 0.5f);
+	}
 	ui_overlay_layer(0);
 	if (label)
-		ui_overlay_key(label, size, layout_x, layout_y, 0xFFFFFF00U | shade);
+		ui_overlay_key(label, size, layout_x, layout_y, (gray << 24) | (gray << 16) | (gray << 8) | shade);
 	else
-		ui_overlay_hud_button(button, size, layout_x, layout_y, 0xFFFFFF00U | shade);
+		ui_overlay_hud_button(button, size, layout_x, layout_y, (gray << 24) | (gray << 16) | (gray << 8) | shade);
 	return TRUE;
 }
 

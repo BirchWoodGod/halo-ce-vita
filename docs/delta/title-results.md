@@ -160,6 +160,29 @@ Past 4000 events, the rest are dropped and counted. Unlike the originals'
 1000-entry ring, nothing is overwritten. `positions` has a room of its own,
 so samples never push out an event.
 
+### Each copy's own result
+
+The originals settled a game with a report from every machine, not the
+host's alone (Halo 2's Xbox Live arbitration report,
+`src/online_session_and_ratings.cpp` `online_round_build_statistics`). Ours
+is each copy's own result: the scoreboard as that copy saw it, its own
+players marked, for the services to check against the host's document.
+
+```
+{"version": 1, "kind": "own", "title": "halo2" | "halo3",
+ "game": {"invite"?, "map", "gametype", "playlist"?, "teams", "ended"},
+ "reporter": {"slots": [this copy's players' slots]},
+ "teams": [{"team", "place", "score"}],
+ "players": [{"slot", "name", "team", "bot", "quit", "place", "score",
+              "kills", "deaths", "assists", "betrayals", "suicides"}]}
+```
+
+Slots and names are the host's document's. No statistics, events, machines
+or anything about a player's machine. Written by `title_results.c`
+(`title_results_own_json`); each copy sends it signed by its device token
+(`Authorization: Delta`), the route coming with the services' agreement
+check. Not sent yet.
+
 ### Halo 2's statistics, by the original's names
 
 Each player's `statistics` uses Halo 2's own names, in `snake_case`. The
@@ -203,6 +226,21 @@ Halo 2's 24 medals use the carnage report's keys (`multiple_kill_2` ...
 `bomb_defused`, `h2_medals_protocol.h`), in the original's order
 (`include/game_results_queries.h` `e_game_medal`). Two medals are always 0,
 as in the original: `killed_vehicle` (10) and `bomb_defused` (23).
+
+### Our extra medals in Halo 2's spare slots
+
+Halo 2's record has 32 medal slots, and the last eight (78 to 85 in the
+statistic table, `unused1` to `unused8`) are never written by the original.
+Our own extra medals use them, so they go in the same `medals` map with no
+new format. They are counted on the host for the report only. Halo 2's HUD
+and its postgame report never show them.
+
+| Key | Slot | Earned by |
+| --- | --- | --- |
+| `killjoy` | 78 (`unused1`) | killing an enemy on a spree of 5 or more (Halo 2's own "spree ended" moment) |
+| `kill_from_the_grave` | 79 (`unused2`) | a kill made while the killer is dead |
+
+Slots 80 to 85 are free. A service that doesn't know a key leaves it out.
 
 ### Weapons
 

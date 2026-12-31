@@ -1,6 +1,7 @@
 """Halo 3's sign-in record (port/linux/game/halo2/h3_account_rules.h): the
 armor proofs a Delta grant (CGRT) and an account mark give, the pieces held
-for achievements opened by their own bit alone, and Halo 3's ban bits for
+for achievements opened by their own bit alone, Hayabusa's held for skulls
+by each part's own bit, and Halo 3's ban bits for
 matchmaking and voice. The header is compiled with the system's C compiler
 and its rules run."""
 import shutil
@@ -65,6 +66,40 @@ int main(void)
 	CHECK(!(proofs & ARMOR_UNLOCK_PROOF_ACHIEVEMENT));
 	a.unlocks = 0xFFFFFFFFUL;
 	CHECK(!(h3_account_proofs(&a) & ARMOR_UNLOCK_PROOF_ACHIEVEMENT));
+	/* Hayabusa, held for skulls: each part its own bit (helmet 0x10000, left 0x20000, right 0x40000, chest 0x80000) */
+	CHECK(h3_account_skull_bit("mp_hayabusa", H3_ACCOUNT_PART_HELMET) == 0x10000);
+	CHECK(h3_account_skull_bit("ryu", H3_ACCOUNT_PART_LEFT_SHOULDER) == 0x20000);
+	CHECK(h3_account_skull_bit("hayabusa", H3_ACCOUNT_PART_RIGHT_SHOULDER) == 0x40000);
+	CHECK(h3_account_skull_bit("mp_ryu", H3_ACCOUNT_PART_CHEST) == 0x80000);
+	CHECK(h3_account_skull_bit("mp_hayabusa", -1) == 0 && h3_account_skull_bit("mp_hayabusa", 4) == 0);
+	CHECK(h3_account_skull_bit("mp_katana", H3_ACCOUNT_PART_CHEST) == 0 && h3_account_skull_bit(NULL, 0) == 0);
+	memset(&a, 0, sizeof(a));
+	a.granted = 1;
+	proofs = h3_account_proofs(&a);
+	CHECK(!h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_HELMET, proofs));
+	/* the Discord server tag's prize: the four parts and the Katana chest */
+	a.unlocks = 0x000F0200UL;
+	proofs = h3_account_proofs(&a);
+	CHECK(h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_HELMET, proofs));
+	CHECK(h3_account_piece_open_on("mp_ryu", H3_ACCOUNT_PART_LEFT_SHOULDER, proofs));
+	CHECK(h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_RIGHT_SHOULDER, proofs));
+	CHECK(h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_CHEST, proofs));
+	CHECK(h3_account_piece_open_on("mp_katana", H3_ACCOUNT_PART_CHEST, proofs));
+	CHECK(!h3_account_piece_open_on("mp_recon", H3_ACCOUNT_PART_HELMET, proofs) &&
+		!h3_account_piece_open_on("mp_bungie", H3_ACCOUNT_PART_CHEST, proofs));
+	/* (no part named: a skull piece stays locked) */
+	CHECK(!h3_account_piece_open("mp_hayabusa", proofs));
+	/* one part's bit opens that part alone */
+	a.unlocks = 0x10000UL;
+	proofs = h3_account_proofs(&a);
+	CHECK(h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_HELMET, proofs));
+	CHECK(!h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_LEFT_SHOULDER, proofs) &&
+		!h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_CHEST, proofs));
+	/* without a checked grant, nothing */
+	a.granted = 0;
+	CHECK(!h3_account_piece_open_on("mp_hayabusa", H3_ACCOUNT_PART_HELMET, h3_account_proofs(&a)));
+	/* the parts follow h3_appearance.h's order */
+	CHECK(H3_ACCOUNT_PART_HELMET == 0 && H3_ACCOUNT_PART_CHEST == 3 && NUMBER_OF_H3_ACCOUNT_PARTS == 4);
 	/* bans: matchmaking bit 1, voice in matchmaking bit 7 */
 	memset(&a, 0, sizeof(a));
 	CHECK(!h3_account_matchmaking_banned(&a) && h3_account_voice_allowed(&a, 1));

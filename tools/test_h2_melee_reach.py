@@ -124,5 +124,6 @@ def test_the_nearer_target_or_the_one_nearer_the_aim_close_in(lines):
 def test_the_lunge_uses_the_rule_behind_its_switch():
     text = SPEC_PLAY.read_text(encoding="latin-1")
     start = function(text, "spec_lunge_start")
-    assert "sw.melee_reach" in start and "h2_spec_melee_reachable(" in start
+    assert "sw.melee_reach" in start and "spec_melee_reachable_here(" in start
+    assert "h2_spec_melee_reachable(" in function(text, "spec_melee_reachable_here")
     assert 'spec_switch("MELEE_REACH", 1)' in text

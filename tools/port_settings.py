@@ -166,7 +166,7 @@ SCREENS = {
         "views": [
             # (the view's own rows, the field of view first: a page of their
             # own, so that the main list and ADVANCED sit 24 apart)
-            ("view", "VIEW", "The field of view, the weapon, the reticle and the follow camera.", [
+            ("view", "VIEW", "The field of view, the weapon, the legs, the reticle and the follow camera.", [
                 ("FIELD OF VIEW:", "display.field_of_view",
                  [(f"{value}" + (" (XBOX)" if value == 70 else ""), f"{value}")
                   for value in (60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120)],
@@ -184,6 +184,10 @@ SCREENS = {
                  "The reticle's size. 100% is the Xbox's.", None),
                 ("WEAPON MODEL:", "display.first_person_weapon", ON_OFF,
                  "Draw your weapon and arms. Off hides them.", None),
+                # (port/linux/game/first_person_body.c: off by default, and
+                # off by itself on maps that draw their own, SPV3's)
+                ("FIRST-PERSON LEGS:", "display.first_person_legs", ON_OFF,
+                 "See your own legs when you look down.\nMaps with their own (SPV3) keep theirs.", None),
                 ("FOLLOW CAMERA:", "display.follow_camera",
                  [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
                  "While dead, follow a player's view,\nif the host allows it.", None),
@@ -1035,10 +1039,10 @@ CHUPATHINGY_ONLY = {
         # (the help line where Network Setup's is, under its rows)
         "help_top": 376,
         "rows": [
-            ("SHARE MY PROFILE:", "network.share_profile", ON_OFF,
-             "Show your verified Delta name to Chupathingy players.", None),
-            ("HIDE MY RECORD:", "site.hide_stats", [("NO", "false"), ("YES", "true")],
-             "Hide your record from other players.", None),
+            # (the site's public service record: in games a signed-in
+            # player always shows who they are, #4768)
+            ("SHARE MY PROFILE:", "site.hide_stats", [("ON", "false"), ("OFF", "true")],
+             "Your profile page on chupathingy.org is public.", None),
             ("HIDE MY HEATMAPS:", "site.hide_heatmaps", [("NO", "false"), ("YES", "true")],
              "Hide your heatmaps from other players.", None),
             ("SHOW CLAN TAG:", "site.show_clan_tag", ON_OFF,

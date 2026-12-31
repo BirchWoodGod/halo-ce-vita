@@ -1,5 +1,5 @@
 """Tests which page SPV3's news may send the UPDATES row to
-(port/linux/src/spv3_updates.c's spv3_update_page_allowed, taken from the
+(port/common/modes/spv3/host/spv3_updates.c's spv3_update_page_allowed, taken from the
 source and compiled alone): a page of SPV3's own repository, nothing else.
 """
 import re
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "spv3_updates.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "modes" / "spv3" / "host" / "spv3_updates.c").read_text(encoding="utf-8")
 
 ALLOWED = [
     "https://github.com/Masterz1337/SPV3.4",

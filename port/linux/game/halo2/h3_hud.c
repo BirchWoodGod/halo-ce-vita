@@ -60,7 +60,8 @@ weapon's picture coming and going - are the map's own, played by
 h3_hud_anims.c (HALO_H3_HUD_ANIMS=0: none, each widget at rest as before).
 
 Not Halo 3's (stated): scopes; the scoreboard, medals, messages, waypoints;
-the numbers' font; the blips are this engine's.
+the numbers' font. The motion sensor's blips are drawn by h3_hud_tracker.c,
+who shows by Halo 3's own rule (from Aaron Summers' Halo 3 decomp).
 
 HALO_H3_HUD=0: this engine's HUD as before.
 */
@@ -352,6 +353,8 @@ enum
 	/* (Firefight's ticker, ui\chud\survival_scoreboard: the map's 0x1C - bits 0..3 the round's backing, 9..13 the waves
 	reached: wave_1 0x3E00 .. wave_5 0x2000 -) */
 	CHUD_STATE_ODST_SURVIVAL_WAVE = 20 + (0x1C - 0x16) / 2,
+	/* (ODST Firefight's skull icons: the map's word 0x14 - Halo 3's grenade pickup word -, the nine primary skulls' bits) */
+	CHUD_STATE_ODST_SKULLS = 0x14 / 2,
 
 	/* (ODST Firefight's numbers, survival_scoreboard's texts: the timer 41, the score's change 42, the players' scores
 	43..46, the skulls' multiplier 48, the score lost 54, the set 61, the lives 64, the lives given 12 - read from the
@@ -364,10 +367,15 @@ enum
 	CHUD_INPUT_ODST_SURVIVAL_SKULLS = 48,
 	CHUD_INPUT_ODST_SURVIVAL_SCORE_LOST = 54,
 	CHUD_INPUT_ODST_SURVIVAL_SET = 61,
+	/* (the round and the wave: how far through the set and the round, 0..1 - the ODST decomp's chud.cpp,
+	evaluate_external_input -; the score's multiplier 67) */
+	CHUD_INPUT_ODST_SURVIVAL_ROUND = 62,
+	CHUD_INPUT_ODST_SURVIVAL_WAVE = 63,
 	CHUD_INPUT_ODST_SURVIVAL_LIVES = 64,
 	/* (the bonus round's: its time left, its points so far) */
 	CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME = 65,
 	CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE = 66,
+	CHUD_INPUT_ODST_SURVIVAL_MULTIPLIER = 67,
 
 	CHUD_ITEM_BITMAP = 0,
 	CHUD_ITEM_TEXT,
@@ -1435,6 +1443,9 @@ static void h3_hud_load(void)
 		long k;
 
 		h3_hud.survival_definition = survival_tag != NONE ? definition_read(cache, survival_tag) : NONE;
+		h3_survival_metagame_read(cache);
+		if (h3_hud.survival_definition != NONE && h3_hud_setting("HALO_ODST_SURVIVAL_HUD_LOG"))
+			definition_log(cache, h3_hud.survival_definition, "Firefight");
 		long first = 0, range = 0;
 
 		h3_cache_unic_range(cache, h3_cache_find_tag(cache, 'unic', "multiplayer\\in_game_survival_messages"), &first, &range);
@@ -2024,6 +2035,12 @@ static float input_value(short input, struct chud_values const *values)
 		case CHUD_INPUT_ODST_SURVIVAL_SCORE_1: return (float)survival->score;
 		case CHUD_INPUT_ODST_SURVIVAL_SET: return (float)(survival->set < 0 ? 1 : survival->set + 1);
 		case CHUD_INPUT_ODST_SURVIVAL_LIVES: return (float)(survival->lives < 0 ? 0 : survival->lives);
+		case CHUD_INPUT_ODST_SURVIVAL_ROUND:
+			return survival->round >= 0 && survival->rounds_per_set > 1 ? (float)survival->round / (float)(survival->rounds_per_set - 1) : 0.0f;
+		case CHUD_INPUT_ODST_SURVIVAL_WAVE:
+			return survival->wave >= 0 && survival->waves_per_round > 1 ? (float)survival->wave / (float)(survival->waves_per_round - 1) : 0.0f;
+		case CHUD_INPUT_ODST_SURVIVAL_MULTIPLIER: return h3_survival_score_scale();
+		case CHUD_INPUT_ODST_SURVIVAL_SKULLS: return h3_survival_skull_bonus();
 		case CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME: return (float)h3_survival_bonus_ticks_left() / 30.0f;
 		case CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE: return (float)(survival->bonus_timer_since != NONE ? survival->score - survival->bonus_score_start : 0);
 		default: break;
@@ -4454,6 +4471,10 @@ int h3_hud_draw(
 		thresholds are all 1, and the bar is not drawn at full health) */
 		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
 		values.state[CHUD_STATE_UNIT] |= 0x0100;
+		/* (Firefight's Fog skull: the motion sensor off - the unit word's bit 1 for bit 0, as Halo 3 gives its sensor's widgets
+		with the skull on, chud.cpp) */
+		if (h3_survival_skull_on(_h3_skull_fog))
+			values.state[CHUD_STATE_UNIT] = (unsigned short)((values.state[CHUD_STATE_UNIT] & ~0x0001) | 0x0002);
 		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
 		/* (Firefight, h3_survival.c: the game engine word's survival bit - 0x8000; infection 0x1000, VIP 0x0800 and
 		juggernaut 0x0100 by the widgets that ask them - and the show word's 0x40, the two survival_state asks.
@@ -4499,11 +4520,15 @@ int h3_hud_draw(
 	{
 		struct h3_survival_state const *survival = h3_survival_state();
 		short round = survival->bonus ? 3 : (short)PIN(survival->round, 0, 2), wave = (short)PIN(survival->wave, 0, 4);
+		unsigned short pickups = values.state[CHUD_STATE_ODST_SKULLS];
 
+		/* (the skulls on, for its skull icons - the word is the weapons' pickup word again after it) */
+		values.state[CHUD_STATE_ODST_SKULLS] = h3_survival_skulls();
 		/* (bit 6: the bonus round's clock up - its widget's) */
 		values.state[CHUD_STATE_ODST_SURVIVAL_WAVE] = (unsigned short)((1 << round) | (survival->wave >= 0 && !survival->bonus ?
 			1 << (9 + wave) : 0) | (survival->bonus_timer_shown ? 1 << 6 : 0));
 		definition_draw(local_player_index, h3_hud.survival_definition, &values);
+		values.state[CHUD_STATE_ODST_SKULLS] = pickups;
 	}
 	/* (a gunner - the Warthog's, the Elephant turret's, a mounted turret's: the gun of the vehicle he sits in, by
 	its Halo 3 weapon's HUD - its reticle, rounds and heat -, the gun Halo 3 makes his. He holds no weapon of his own

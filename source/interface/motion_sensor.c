@@ -1206,3 +1206,66 @@ motion_sensor_initialize_for_new_map(
 
 	return;
 }
+
+/* port: the motion tracker as it reads now for a local player, for a
+second screen (port/linux/game/second_screen.c): no more than it shows on
+the HUD. Each blip's type (0 a friend, 1 an enemy, 2 a friendly vehicle, 3
+an enemy vehicle, 4 an objective) and where it is from the player's eye,
+in world units (x and y); the player's facing (yaw, radians) and the
+tracker's range. The count, 0 when the tracker has nothing for the player
+(none yet this map, no unit, or a game type without the tracker, which
+never updates it). */
+short motion_sensor_port_blips(
+	short local_player_index,
+	short maximum,
+	char *types,
+	real_point2d *offsets,
+	real *yaw,
+	real *range)
+{
+	struct motion_sensor_datum const *sensor;
+	short count = 0, index;
+	real scale;
+
+	*yaw = 0.0f;
+	*range = 0.0f;
+	if (!motion_sensor_globals || !hud_globals || local_player_index < 0 ||
+		local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+	{
+		return 0;
+	}
+	sensor = &motion_sensor_globals->players[local_player_index].sensor_data[
+		motion_sensor_globals->active_sensor_index];
+	*range = MOTION_SENSOR_RANGE();
+	*yaw = sensor->yaw - 1.5707964f;
+	scale = *range / 127.0f;
+	for (index = 0; index < MAXIMUM_MOTION_SENSOR_BLIPS && count < maximum; index++)
+	{
+		struct motion_sensor_blip const *blip = &sensor->blips[index];
+		int type;
+
+		switch (blip->type)
+		{
+		case _blip_type_friend: type = 0; break;
+		case _blip_type_enemy: type = 1; break;
+		case _blip_type_vehicle_friend: type = 2; break;
+		case _blip_type_vehicle_enemy: type = 3; break;
+		default: type = -1; break;
+		}
+		if (type < 0)
+			continue;
+		types[count] = (char)type;
+		offsets[count].x = (real)(signed char)blip->position.x * scale;
+		offsets[count].y = (real)(signed char)blip->position.y * scale;
+		count++;
+	}
+	for (index = 0; index < sensor->custom_blip_count && index < MAXIMUM_MOTION_SENSOR_BLIPS && count < maximum;
+		index++)
+	{
+		types[count] = 4;
+		offsets[count].x = (real)(signed char)sensor->custom_blips[index].x * scale;
+		offsets[count].y = (real)(signed char)sensor->custom_blips[index].y * scale;
+		count++;
+	}
+	return count;
+}

@@ -1384,17 +1384,6 @@ void menu_screens_tab_plasma(
 		(unsigned int)system_milliseconds());
 }
 
-void menu_screens_panel_plasma(
-	float x,
-	float y,
-	float width,
-	float height)
-{
-	/* (as a list draws its description's picture, the panel: the same
-	plasma as its chosen row's) */
-	ui_overlay_menu_plasma(x, y, width, height, PANEL_PLASMA_RADIUS, MENU_PLASMA, (unsigned int)system_milliseconds());
-}
-
 void menu_screens_joined_panel_plasma(
 	float x,
 	float y,

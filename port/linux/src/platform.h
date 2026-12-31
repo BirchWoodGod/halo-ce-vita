@@ -258,6 +258,11 @@ beside maps/. */
 /* a web page opened in the web browser (from any thread: the main thread
 opens it) */
 void platform_open_url(const char *url);
+/* text input from the system's keyboard on (secret 0: a name, 1: a
+password, hidden and never learned; -1 off), and the text typed since
+(UTF-8), wiped once taken: its length */
+void platform_text_input(int secret);
+int platform_text_take(char *out, int size);
 #endif
 
 /* ---------- contiguous ("physical") memory

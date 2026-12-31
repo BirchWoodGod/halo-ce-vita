@@ -41,6 +41,14 @@ int config_write(const char *name, const char *value);
 /* called after display.renderer is written, whatever its value (the game's
 renderer record, sdl_platform.c); NULL in builds without one */
 extern void (*config_renderer_written)(void);
+/* (Windows: whether the GPU Direct3D starts on is NVIDIA's, d3d8_bgfx.inl;
+NULL in builds without one) */
+extern int (*config_renderer_nvidia)(void);
+/* display.renderer as it draws: "d3d11" on an NVIDIA card while the setting
+follows the default "d3d12" and display.vulkan_blocklist is on (#4712),
+otherwise its value. The RENDERER row shows this, and a pick of "d3d12"
+there is written, so it is chosen */
+const char *config_renderer_shown(void);
 int config_write_boolean(const char *name, int value);
 /* sets a setting for this run only, as its environment variable does
 (config.toml is not changed); 1 on success */
@@ -332,5 +340,23 @@ const char *config_setting_word(const char *name, int index);
 /* a setting back to its default: its line in config.toml commented out, so
 that it follows the version's default again; 1 on success */
 int config_reset(const char *name);
+
+/* ---------- the console's setting command (source/main/console.c) */
+
+/* what a line the command says is: plain output, a note, a refusal */
+enum
+{
+	CONFIG_SAY_OUTPUT,
+	CONFIG_SAY_NOTE,
+	CONFIG_SAY_ERROR,
+};
+
+/* "setting <key> [<value>]", arguments being what follows the word: with
+a value, the setting set as config.toml would set it and written there,
+then said; without one, said with its default; with nothing, or a key's
+start, the settings whose names start so listed. A key that is none is
+refused in a plain line. network_game: a network game is on, whose holds
+the command says of a setting it holds. Each line goes to say */
+void config_console_command(const char *arguments, int network_game, void (*say)(int kind, const char *text));
 
 #endif

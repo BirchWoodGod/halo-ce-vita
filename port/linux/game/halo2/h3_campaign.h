@@ -91,6 +91,15 @@ void h3_campaign_spare_squad(
 	float const (*positions)[4],
 	short const *variants);
 
+/* (the level's make, ODST Firefight) the Firefight round and set
+ranges of each of a squad's starting locations, in the order they were
+made ({round first, round last, set first, set last}, {0, 0} any): only
+those whose ranges hold are placed */
+void h3_campaign_squad_conditions(
+	long h3_squad,
+	long count,
+	short const (*conditions)[4]);
+
 /* (the level's make) a squad made with an encounter of its own:
 its places kept as well, so that its encounter can be lent to a spare
 while the squad is not in play and given back (as a spare's) when the

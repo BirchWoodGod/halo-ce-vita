@@ -31,6 +31,10 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	                                         (config_tuning_summary), the
 	                                         "tuning: at=map" line, and the
 	                                         Performance preset's knobs
+	port_config_test setting [--network] <line>  the console's setting command
+	                                         (config_console_command) on the
+	                                         words after it, each line it says
+	                                         as "say<kind>: <text>"
 	port_config_test preset [word]           chooses the preset (with a
 	                                         word), then prints
 	                                         "preset_shown=<word or custom>"
@@ -220,6 +224,20 @@ void SDL_free(void *memory)
 int settings_rows_test_main(int argc, char **argv);
 #endif
 
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_XBOX360_CONSOLE)
+static void setting_say(int kind, const char *text)
+{
+	printf("say%d: %s\n", kind, text);
+}
+#endif
+
+static int test_nvidia;
+
+static int test_renderer_nvidia(void)
+{
+	return test_nvidia;
+}
+
 int main(int argc, char **argv)
 {
 	int index = 2;
@@ -388,6 +406,27 @@ int main(int argc, char **argv)
 			word ? word : "(none)");
 		return 0;
 	}
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_XBOX360_CONSOLE)
+	else if (argc >= 2 && !strcmp(argv[1], "setting"))
+	{
+		char line[600] = "";
+		int word = 2, network = 0;
+
+		if (argc > 2 && !strcmp(argv[2], "--network"))
+		{
+			network = 1;
+			word++;
+		}
+		for (; word < argc; word++)
+		{
+			size_t length = strlen(line);
+
+			snprintf(line + length, sizeof(line) - length, "%s%s", length ? " " : "", argv[word]);
+		}
+		config_console_command(line, network, setting_say);
+		return 0;
+	}
+#endif
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))
 	{
 		char changes[1024];
@@ -482,6 +521,18 @@ int main(int argc, char **argv)
 		return 0;
 	}
 #endif
+	else if (argc >= 3 && !strcmp(argv[1], "renderer"))
+	{
+		/* (the RENDERER row's value on a card that is NVIDIA's, or not, and
+		with a pick written first: config_renderer_shown) */
+		test_nvidia = !strcmp(argv[2], "nvidia");
+		config_renderer_nvidia = test_renderer_nvidia;
+		if (argc >= 4 && !config_write("display.renderer", argv[3]))
+			printf("write failed\n");
+		printf("display.renderer_shown=%s\n", config_renderer_shown());
+		printf("display.renderer_chosen=%d\n", config_chosen("display.renderer"));
+		return 0;
+	}
 	else if (argc >= 3 && !strcmp(argv[1], "answer"))
 	{
 		config_new_defaults_answer(!strcmp(argv[2], "new"));

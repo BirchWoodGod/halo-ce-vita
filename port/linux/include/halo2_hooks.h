@@ -58,9 +58,11 @@ place: the HUD ended and left */
 whole screen */
 #define HALO2_HOOK_UI_LOBBY(first) \
 	{ extern int halo2_mode_menu_lobby_shown(void); extern int halo2_mode_menu_lobby_draw(rectangle2d const *); \
+	extern int halo2_mode_menu_lobby_see_through(void); \
 	if ((first) && halo2_mode_menu_lobby_shown()) { rectangle2d halo2_whole; \
 	halo2_whole.x0 = (short)(-(halo_screen_width() - 640) / 2); halo2_whole.x1 = (short)(640 + (halo_screen_width() - 640) / 2); \
-	halo2_whole.y0 = 0; halo2_whole.y1 = 480; draw_quad(&halo2_whole, 0xFF070C18); halo2_mode_menu_lobby_draw(&halo2_whole); } }
+	halo2_whole.y0 = 0; halo2_whole.y1 = 480; if (!halo2_mode_menu_lobby_see_through()) draw_quad(&halo2_whole, 0xFF070C18); \
+	halo2_mode_menu_lobby_draw(&halo2_whole); } }
 
 /* (ui_widget.c) whether Halo 2's lobby is shown: this engine's code-drawn
 lobby (lobby_screen.c) not drawn under it */

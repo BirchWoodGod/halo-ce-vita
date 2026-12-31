@@ -29,10 +29,12 @@ player's can have:
 - the dedicated server's file: only the settings it reads; the game's
   settings it leaves out still load from an older file, which stays as it is.
 
-Needs only a C compiler. Usage: test_port_config.py [--cc clang]
+Needs only a C compiler. Usage: test_port_config.py [--cc clang] [--jobs N]
+(each build kind's tests run in a process of their own, one for each core)
 """
 
 import argparse
+import concurrent.futures
 import itertools
 import os
 import re
@@ -939,6 +941,36 @@ def test_retired_setting(program, directory, defaults, kind):
 	check(values["game.start_with_one_player"] == "false", f"retired/environment 0: {values}")
 
 
+def test_share_profile_retired(program, directory, defaults, kind):
+	"""network.share_profile, retired with nothing in its place (config_renamed
+	in port_config.c, #4768): a signed-in player always shows who they are in
+	a game, and SHARE MY PROFILE is the site's (Delta Profile > Privacy). A new
+	file does not list it; an older one that has it, on or off, loads without
+	a word about an unknown setting and loses its lines (help text too) once;
+	its environment variable is not a setting any more."""
+	text = fresh_file(Case(program, directory / "share_profile_new"), kind)
+	check("share_profile" not in text and "HALO_NET_SHARE_PROFILE" not in text,
+		"share_profile: a new file lists it")
+	old_block = ("\n# SHARE MY PROFILE: send your verified Delta name and your player ID\n"
+		"# to other Chupathingy players over Delta. false: they see your game\n"
+		"# name.\n# (for one run: HALO_NET_SHARE_PROFILE)\n")
+	for name, line in (("on", "share_profile = true\n"), ("off", "share_profile = false\n"),
+			("commented", "# share_profile = false\n")):
+		case = Case(program, directory / f"share_profile_{name}")
+		text = fresh_file(case, kind)
+		if "\n[network]\n" not in text:
+			check(False, f"share_profile/{name}: no [network]")
+			return
+		case.path.write_text(text.replace("\n[network]\n", "\n[network]\n" + old_block + line, 1))
+		_, output = case.get("game.start_with_one_player")
+		check("unknown setting" not in output and "cannot be read" not in output, f"share_profile/{name}: {output}")
+		after = case.text()
+		check("share_profile" not in after and "SHARE MY PROFILE" not in after and "HALO_NET_SHARE_PROFILE" not in after,
+			f"share_profile/{name}: the old lines stay")
+		case.get("game.start_with_one_player")
+		check(case.text() == after, f"share_profile/{name}: the file changed on the next start")
+
+
 def test_delta_renamed(program, directory, defaults, kind):
 	"""The Guide's settings, named DELTA's in v0.9.1 (config_renamed in
 	port_config.c): a 0.9.0 file with controls.guide, controls.guide_button
@@ -1626,6 +1658,38 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
 
 
+def test_windows_nvidia_renderer(program, directory):
+	"""Windows on an NVIDIA card (#4712): while display.renderer follows the
+	default, Direct3D 12, the RENDERER row shows Direct3D 11, the one that
+	draws (config_renderer_shown); another card's shows Direct3D 12. Picking
+	Direct3D 12 there writes it, uncommented and chosen, though it is the
+	default, and it then draws and shows. A file that names it, or
+	display.vulkan_blocklist = false, keeps Direct3D 12 too."""
+	case = Case(program, directory / "nvidia_follows")
+	text = fresh_file(case, "windows64")
+	for card, expected in (("nvidia", "d3d11"), ("other", "d3d12")):
+		values, _ = case.run("renderer", card)
+		check(values["display.renderer_shown"] == expected, f"nvidia/{card}: shows {values['display.renderer_shown']}")
+		check(values["display.renderer_chosen"] == "0", f"nvidia/{card}: chosen before a pick")
+	check(case.text() == text, "nvidia: the file changed without a pick")
+	values, _ = case.run("renderer", "nvidia", "d3d12")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/picked: shows {values['display.renderer_shown']}")
+	check(values["display.renderer_chosen"] == "1", "nvidia/picked: not chosen")
+	lines, commented = value_lines(case.text(), "renderer")
+	check(lines == ['renderer = "d3d12"'] and not commented, f"nvidia/picked: {lines} {commented}")
+	values, _ = case.run("renderer", "nvidia")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/picked/next run: shows {values['display.renderer_shown']}")
+	check(values["display.renderer_chosen"] == "1", "nvidia/picked/next run: not chosen")
+	# (another pick on the row, then back: what the menu leaves)
+	values, _ = case.run("renderer", "nvidia", "d3d11")
+	check(values["display.renderer_shown"] == "d3d11", f"nvidia/d3d11: shows {values['display.renderer_shown']}")
+	case = Case(program, directory / "nvidia_blocklist_off")
+	text = fresh_file(case, "windows64")
+	case.path.write_text(re.sub(r"^# vulkan_blocklist = .*$", "vulkan_blocklist = false", text, flags=re.M))
+	values, _ = case.run("renderer", "nvidia")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/blocklist off: shows {values['display.renderer_shown']}")
+
+
 def test_windows_renderer_default(program, directory):
 	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
 	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
@@ -1903,6 +1967,64 @@ def set_look_file(case, kind, values):
 
 LOOK_SETTINGS = ("display.preset", "display.shadow_resolution", "display.doors_block_light",
 	"display.scoreboard_background", "display.high_res_hud", "display.high_res_text", "display.hud_safe_zone")
+
+
+def setting_lines(case, *words):
+	"""The console's setting command on words: its lines, (kind, text)."""
+	_, output = case.run("setting", *words)
+	return [(int(kind), text) for kind, text in re.findall(r"^say(\d): (.*)$", output, re.M)], output
+
+
+def test_setting_command(program, directory, defaults, kind):
+	"""The console's setting command: a setting shown with its default; set
+	as config.toml would set it (a boolean's words, a number, a word of its
+	list in any case, quotes taken off) and written there, with a log line;
+	a value it can't take, or a key that is none, refused in one line and
+	the file left; the start of a key lists the settings; a token hidden;
+	and in a network game a held knob says so."""
+	case = Case(program, directory / "setting")
+	lines, _ = setting_lines(case, "display.vsync")
+	check(lines == [(0, "display.vsync = true"), (1, "Default: true.")], f"setting: shown {lines}")
+	lines, output = setting_lines(case, "display.vsync", "off")
+	check(lines == [(0, "display.vsync = false")], f"setting: set {lines}")
+	check("log: settings: the console set display.vsync = false" in output, f"setting: no log line {output}")
+	values, commented = value_lines(case.text(), "vsync")
+	check(values == ["vsync = false"], f"setting: the file has {values}")
+	before = case.text()
+	for words, refusal in (
+		(("display.vsync", "maybe"), "setting: display.vsync is true or false"),
+		(("display.theme", "purple"), 'setting: display.theme takes "blue", "red", "green", "orange" or "live"'),
+		(("display.max_fps", "2x"), "setting: display.max_fps takes a whole number"),
+		(("display.field_of_view", "wide"), "setting: display.field_of_view takes a number"),
+		(("nothing.at_all", "1"), "setting: no setting is named nothing.at_all"),
+		(("nothing.at_all",), "setting: no setting is named nothing.at_all"),
+	):
+		if kind == "server" and words[0] != "nothing.at_all":
+			continue
+		lines, _ = setting_lines(case, *words)
+		check(lines == [(2, refusal)], f"setting {words}: {lines}")
+	check(case.text() == before, "setting: a refused value changed the file")
+	if kind != "server":
+		lines, _ = setting_lines(case, "display.theme", '"RED"')
+		check(lines == [(0, 'display.theme = "red"')], f"setting: a word {lines}")
+		lines, _ = setting_lines(case, "display.field_of_view", "90")
+		check(lines == [(0, "display.field_of_view = 90")], f"setting: a number {lines}")
+		# (a [tuning] knob out of its range, held in it as config.toml's would be)
+		lines, output = setting_lines(case, "display.particle_limit", "99999999")
+		check(len(lines) == 1 and lines[0][1] != "display.particle_limit = 99999999", f"setting: not held {lines}")
+		check("(clamped)" in output, f"setting: no tuning line {output}")
+		lines, _ = setting_lines(case, "--network", "display.particle_limit", "512")
+		check(lines == [(0, "display.particle_limit = 512"), (1, "A network game keeps at least 1024 particles.")],
+			f"setting: network {lines}")
+	lines, _ = setting_lines(case, "network.events_token", "abc123")
+	check(lines == [(0, "network.events_token = (hidden)")], f"setting: token {lines}")
+	lines, _ = setting_lines(case, "network.events_token")
+	check(lines == [(0, "network.events_token = (hidden)")], f"setting: token shown {lines}")
+	lines, _ = setting_lines(case, "network.")
+	check(len(lines) > 5 and all(text.startswith("network.") for _, text in lines[:-1]), f"setting: list {lines}")
+	check(lines[-1] == (1, f"{len(lines) - 1} settings. setting <key> <value> sets one."), f"setting: {lines[-1]}")
+	everything, _ = setting_lines(case)
+	check(len(everything) > len(lines), f"setting: all {len(everything)}")
 
 
 def test_look(program, directory, defaults, kind):
@@ -3059,11 +3181,12 @@ def test_steamdeck_lcd_rows(program, directory, kind):
 
 
 def test_rows_frame_rate(program, directory, kind):
-	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
-	an older file's display.interpolation off while display.max_fps isn't
-	set; a pick writes display.max_fps alone, and smooth motion follows it.
-	Its DEFAULTS give DISPLAY, written where the older setting would show 30
-	without it. SMOOTH MOTION has no row."""
+	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED; Android's
+	with 40, 45 and 90 too, #4694) shows 30 for an older file's
+	display.interpolation off while display.max_fps isn't set; a pick writes
+	display.max_fps alone, and smooth motion follows it. Its DEFAULTS give
+	DISPLAY, written where the older setting would show 30 without it.
+	SMOOTH MOTION has no row."""
 	case = Case(program, directory / "rows_frame")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "display.max_fps", "display.interpolation")
@@ -3075,7 +3198,9 @@ def test_rows_frame_rate(program, directory, kind):
 	if kind == "console":
 		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
 		return
-	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
+	# (where DISPLAY is, of how many, and the one a step from 30 gives)
+	display, count, step = (7, 9, "40") if kind == "android" else (4, 6, "60")
+	check(rows["display.max_fps"] == ("DISPLAY", display, display, count), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
 	check(row_values(output)["display.max_fps"][:2] == ("30 (XBOX)", 0) and "\nmax_fps = 30" in case.text() and
@@ -3085,22 +3210,22 @@ def test_rows_frame_rate(program, directory, kind):
 	older = with_lines(text, {"display.interpolation": "false"})
 	case.path.write_text(older)
 	_, output = case.run("rows", "value", "display.max_fps")
-	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
+	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, display, count), f"rows/frame: older {output}")
 	_, output = case.run("rows", "change", "display.max_fps", "1")
-	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
+	check(row_values(output)["display.max_fps"][:2] == (step, 1) and f"\nmax_fps = {step}" in case.text() and
 		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
 		f"rows/frame: older step {output}")
 	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
 	# line commented out where it is)
 	for defaulted, accepted in (("1", "2"), ("0", "2")):
 		case.path.write_text(older)
-		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
-		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
+		_, output = case.run("rows", "page", f"display.max_fps:{display}:{defaulted}", "value", "display.max_fps")
+		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", display)
 			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
 			f"rows/frame: defaults {defaulted} {output}")
 	# (DEFAULTS over a new file's 30: reset, as other rows are)
 	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
-	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
+	_, output = case.run("rows", "page", f"display.max_fps:{display}:1", "value", "display.max_fps")
 	check("display.max_fps.accept=2" in output and not re.search(r"^max_fps = ", case.text(), re.M) and
 		interpolation_of(case) == 1, f"rows/frame: defaults {output}")
 	# (a number the row doesn't list, from an older version: shown as it is)
@@ -4131,110 +4256,138 @@ setting's section is one of config.toml's (ALL lists by them)."""
 
 
 
+def run_tests(lines, label, tests, *arguments):
+	"""Each test with arguments, its line ("ok   label: name", or FAIL with
+	what failed) added to lines."""
+	for test in tests:
+		try:
+			test(*arguments)
+			lines.append(f"ok   {label}{test.__name__}")
+		except AssertionError as error:
+			lines.append(f"FAIL {label}{test.__name__}: {error}")
+
+
+# (each part below builds its own programs in a folder of its own and runs
+# their tests in a process of its own: main runs them side by side, one for
+# each core, and prints each part's lines in this order)
+
+def part_xbox(cc, directory):
+	lines = []
+	program = build(cc, "xbox", directory / "xbox")
+	run_tests(lines, "xbox: ", (test_xbox_follows_new_defaults, test_xbox_tuning, test_xbox_retired_console_settings,
+		test_xbox_look), program, directory / "xbox" / "cases")
+	run_tests(lines, "xbox: ", (test_old_chupathingy_potato,), program, directory / "xbox" / "cases", "xbox")
+	return lines
+
+
+def part_x360(cc, directory):
+	lines = []
+	program = build(cc, "x360", directory / "x360")
+	run_tests(lines, "x360: ", (test_old_chupathingy_potato,), program, directory / "x360" / "cases", "x360")
+	return lines
+
+
+def part_windows64(cc, directory):
+	lines = []
+	program = build(cc, "windows64", directory / "windows64")
+	run_tests(lines, "windows64: ", (test_windows_renderer_default, test_windows_nvidia_renderer), program,
+		directory / "windows64" / "cases")
+	return lines
+
+
+def part_steamlink(cc, directory):
+	lines = []
+	program = build(cc, "steamlink", directory / "steamlink")
+	run_tests(lines, "steamlink: ", (test_steamlink_preset,), program, directory / "steamlink" / "cases")
+	return lines
+
+
+ROWS_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck")
+
+
+def part_rows(cc, directory, kind):
+	lines = []
+	program = build(cc, kind, directory / f"{kind}_rows", rows=True)
+	tests = (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
+		test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
+		test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
+		test_steamdeck_rows, test_steamdeck_lcd_rows)
+	# (the Steam Deck build: a desktop build's rows, but its own
+	# frame rates, which port_settings.py's lists don't have)
+	tests = [test for test in tests if not ((kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree))
+		or (kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)))]
+	run_tests(lines, f"{kind}: ", tests, program, directory / f"{kind}_rows" / "cases",
+		"desktop" if kind == "steamdeck" else kind)
+	return lines
+
+
+def part_console_limits(cc, directory):
+	lines = []
+	program = build(cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
+	run_tests(lines, "desktop_console_limits: ", (test_value_lists_agree,), program,
+		directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
+	return lines
+
+
+LIGHTING_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu")
+
+
+def part_lighting(cc, directory, kind):
+	lines = []
+	program = build(cc, kind, directory / f"{kind}_lighting")
+	run_tests(lines, f"{kind}: ", (test_lighting_older_values, test_retired_values), program,
+		directory / f"{kind}_lighting" / "cases", kind)
+	run_tests(lines, f"{kind}: ", (test_coop_enemies_default,), program, directory / f"{kind}_lighting" / "cases",
+		None, kind)
+	return lines
+
+
+def part_defaults(cc, directory, kind):
+	lines = []
+	# (OLD_SERVER_FILE, from desktop32's program, for desktop32 and the kinds
+	# after it in DEFAULTS, as when the kinds ran one after another)
+	global OLD_SERVER_FILE
+	kinds = list(DEFAULTS)
+	if kinds.index(kind) >= kinds.index("desktop32"):
+		old = build(cc, "desktop32", directory / f"{kind}_old_server")
+		OLD_SERVER_FILE = make_old_server_file(old, directory / f"{kind}_old_server" / "cases")
+	program = build(cc, kind, directory / kind)
+	run_tests(lines, f"{kind}: ", (test_unique_settings, test_new_file, test_previous_release_file,
+		test_answered_first_question, test_start_alone, test_answered_earlier, test_chosen_port_kept,
+		test_file_without_the_settings, test_readded_by_older_version, test_before_config_version,
+		test_renamed_setting, test_retired_setting, test_share_profile_retired, test_delta_renamed, test_interrupted_write, test_long_string_write,
+		test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set,
+		test_packaged_install, test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs,
+		test_renderer_round_trip, test_look, test_setting_command, test_preset_from_older_files, test_preset_xbox_and_potato,
+		test_preset_environment, test_lighting, test_hdr_row, test_opensauce_effects, test_window_keys,
+		test_frame_rate, test_vsync_row, test_playlist_downloads, test_launcher_mode, test_coop_enemies_default,
+		test_touch_controls_default, test_audio_spatial),
+		program, directory / kind / "cases", DEFAULTS[kind], kind)
+	return lines
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
+	parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+		help="parts run side by side (default: one for each core; 1: one after another)")
 	arguments = parser.parse_args()
-	failures = 0
-	for test in (test_menus_one_home, test_all_table_keys):
-		try:
-			test()
-			print(f"ok   {test.__name__}")
-		except AssertionError as error:
-			print(f"FAIL {test.__name__}: {error}")
-			failures += 1
+	lines = []
+	run_tests(lines, "", (test_menus_one_home, test_all_table_keys))
+	print("\n".join(lines), flush=True)
+	failures = sum(line.startswith("FAIL") for line in lines)
+	# (the longest first: the defaults' and the rows' kinds)
+	parts = [(part_defaults, kind) for kind in DEFAULTS] + [(part_rows, kind) for kind in ROWS_KINDS] + [
+		(part_lighting, kind) for kind in LIGHTING_KINDS] + [(part_xbox,), (part_x360,), (part_windows64,),
+		(part_steamlink,), (part_console_limits,)]
 	with tempfile.TemporaryDirectory() as directory:
 		directory = Path(directory)
-		program = build(arguments.cc, "xbox", directory / "xbox")
-		for test in (test_xbox_follows_new_defaults, test_xbox_tuning, test_xbox_retired_console_settings, test_xbox_look):
-			try:
-				test(program, directory / "xbox" / "cases")
-				print(f"ok   xbox: {test.__name__}")
-			except AssertionError as error:
-				print(f"FAIL xbox: {test.__name__}: {error}")
-				failures += 1
-		for kind in ("xbox", "x360"):
-			if kind != "xbox":
-				program = build(arguments.cc, kind, directory / kind)
-			try:
-				test_old_chupathingy_potato(program, directory / kind / "cases", kind)
-				print(f"ok   {kind}: test_old_chupathingy_potato")
-			except AssertionError as error:
-				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
-				failures += 1
-		program = build(arguments.cc, "windows64", directory / "windows64")
-		try:
-			test_windows_renderer_default(program, directory / "windows64" / "cases")
-			print("ok   windows64: test_windows_renderer_default")
-		except AssertionError as error:
-			print(f"FAIL windows64: test_windows_renderer_default: {error}")
-			failures += 1
-		program = build(arguments.cc, "steamlink", directory / "steamlink")
-		try:
-			test_steamlink_preset(program, directory / "steamlink" / "cases")
-			print("ok   steamlink: test_steamlink_preset")
-		except AssertionError as error:
-			print(f"FAIL steamlink: test_steamlink_preset: {error}")
-			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck"):
-			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
-			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
-				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
-				test_steamdeck_rows, test_steamdeck_lcd_rows):
-				# (the Steam Deck build: a desktop build's rows, but its own
-				# frame rates, which port_settings.py's lists don't have)
-				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
-						kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)):
-					continue
-				try:
-					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)
-					print(f"ok   {kind}: {test.__name__}")
-				except AssertionError as error:
-					print(f"FAIL {kind}: {test.__name__}: {error}")
-					failures += 1
-		program = build(arguments.cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
-		try:
-			test_value_lists_agree(program, directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
-			print("ok   desktop_console_limits: test_value_lists_agree")
-		except AssertionError as error:
-			print(f"FAIL desktop_console_limits: test_value_lists_agree: {error}")
-			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
-			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
-			for test in (test_lighting_older_values, test_retired_values):
-				try:
-					test(program, directory / f"{kind}_lighting" / "cases", kind)
-					print(f"ok   {kind}: {test.__name__}")
-				except AssertionError as error:
-					print(f"FAIL {kind}: {test.__name__}: {error}")
-					failures += 1
-			try:
-				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", None, kind)
-				print(f"ok   {kind}: test_coop_enemies_default")
-			except AssertionError as error:
-				print(f"FAIL {kind}: test_coop_enemies_default: {error}")
-				failures += 1
-		for kind in DEFAULTS:
-			program = build(arguments.cc, kind, directory / kind)
-			if kind == "desktop32":
-				global OLD_SERVER_FILE
-				OLD_SERVER_FILE = make_old_server_file(program, directory / kind / "cases")
-			for test in (test_unique_settings, test_new_file, test_previous_release_file, test_answered_first_question,
-				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
-				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
-				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set, test_packaged_install,
-				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
-				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
-				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_touch_controls_default,
-				test_audio_spatial):
-				try:
-					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
-					print(f"ok   {kind}: {test.__name__}")
-				except AssertionError as error:
-					print(f"FAIL {kind}: {test.__name__}: {error}")
-					failures += 1
+		with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, arguments.jobs)) as pool:
+			futures = [pool.submit(part, arguments.cc, directory, *rest) for part, *rest in parts]
+			for future in futures:
+				part_lines = future.result()
+				print("\n".join(part_lines), flush=True)
+				failures += sum(line.startswith("FAIL") for line in part_lines)
 	sys.exit(1 if failures else 0)
 
 

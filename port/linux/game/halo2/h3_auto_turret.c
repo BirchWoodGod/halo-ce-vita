@@ -61,6 +61,7 @@ HALO_H3_AUTO_TURRETS=0: none; HALO_H3_AUTO_TURRET_LOG=1: what they do.
 #include "units/units.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -147,6 +148,8 @@ static struct
 	long last_tick;
 	boolean started;
 } h3at;
+/* (gathered by the level's make, h3_campaign.c: a kept level brings it back, h2_make_state.h) */
+H2_MAKE_STATE(h3at);
 
 /* ---------- private code: the level's make */
 

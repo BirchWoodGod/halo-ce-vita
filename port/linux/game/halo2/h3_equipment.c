@@ -125,6 +125,7 @@ nothing followed (as before).
 #include "h3_anim.h"
 #include "h2_make_state.h"
 #include "made_bind.h"
+#include "h3_import.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
@@ -3395,7 +3396,7 @@ boolean h3_equipment_test_command(
 
 	if (strncmp(command, "@equip", 6))
 		return FALSE;
-	if (h3_gameplay_test_command(command) || h3_anim_test_command(command))
+	if (h3_gameplay_test_command(command) || h3_anim_test_command(command) || h3_import_test_command(command))
 		return TRUE;
 	{
 		extern boolean h3_hud_messages_test_command(char const *command);

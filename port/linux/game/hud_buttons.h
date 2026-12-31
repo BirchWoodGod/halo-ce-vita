@@ -18,4 +18,9 @@ window) for the view being drawn: moved by the view's corner, so a split
 screen player's menu's prompts are drawn in that player's view */
 void hud_buttons_view_origin(float *x, float *y);
 
+/* a menu's flat fill over a local player's whole view (the pause menu's
+dim), drawn this frame, leaving brightness (0 to 1) of what is under it:
+the HD buttons that view's HUD draws next frame are dimmed by as much */
+void hud_buttons_view_dimmed(short local_player_index, real brightness);
+
 #endif

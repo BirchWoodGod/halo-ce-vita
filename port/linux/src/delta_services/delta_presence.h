@@ -118,10 +118,22 @@ int delta_presence_fields(char *fields, int size, int title, int activity, const
 /* the same with who the lobby takes (DELTA_LOBBY_*: "lobby", not for Halo 1) */
 int delta_presence_fields_lobby(char *fields, int size, int title, int activity, const char *invite, int lobby);
 
+/* fields with ", \"voice\": true" added for a title other than Halo 1 whose
+player has voice chat on (Halo 2's friend record's voice flag; nothing for
+Halo 1 or with voice off, so those are as they were): the new length, or
+-1 when it doesn't fit (fields then empty). length: fields' length now */
+int delta_presence_add_voice(char *fields, int size, int length, int title, int voice);
 /* the detail's members, to follow the others (", \"stage\": \"lobby\", ...":
-not for Halo 1 or no title): their length, 0 for none, -1 when one is not a
-key or there is no room (then fields is "") */
+not for Halo 1 or no title; Halo 2 sends its own only with
+debug.presence_detail): their length, 0 for none, -1 when one is not a key
+or there is no room (then fields is "") */
 int delta_presence_detail_fields(char *fields, int size, int title, const struct delta_presence_detail *detail);
+/* a campaign difficulty's key (0 "easy" to 3 "legendary"; "" for another) */
+const char *delta_presence_difficulty_key(int difficulty);
+/* a detail's words for a friend's row: a difficulty's ("heroic": "Heroic")
+and a game type's ("team_slayer": "Team Slayer"); "" for a key not known */
+const char *delta_presence_difficulty_words(const char *key);
+const char *delta_presence_game_type_words(const char *key);
 
 /* whether fields go now: 1 when they differ from the last sent and
 DELTA_PRESENCE_GAP has passed since it went (or nothing went yet), or

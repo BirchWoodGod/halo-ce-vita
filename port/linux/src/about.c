@@ -56,8 +56,8 @@ static const struct about_entry page[] =
 	{ _line_heading, "CONTRIBUTORS" },
 	{ _line_text, "BirchWoodGod, chestahh, xshxdex98, JizzyRivers, thelinkin3000, Renkoto, JoshRob297, HiIAmMoot, "
 		"Tyberious, ugoboom, startupfoundry, pastudan, goatbutt and the OpenH1 team, hkmodd, mOTA-lEV, "
-		"PeterRichardsonGolf, FulGerNet, oatkrs, lantos1618, pfista, nsafran1217, zimm3rmann, saulob, bitmoda "
-		"and natsu-anon." },
+		"PeterRichardsonGolf, FulGerNet, oatkrs, lantos1618, pfista, nsafran1217, zimm3rmann, saulob, bitmoda, "
+		"natsu-anon and V (Scarlet-Noble)." },
 	{ _line_gap, NULL },
 
 	{ _line_heading, "THANKS" },
@@ -77,6 +77,7 @@ static const struct about_entry page[] =
 	{ _line_text, "Based on work by goatbutt and the OpenH1 team, used under GPL-3.0 with their permission." },
 	{ _line_text, "Xbox HRTF and reverb models: OpenH1, brought into GulchCE by chestahh." },
 	{ _line_text, "mOTA-lEV's OpenCE-Faber work is used under GPL-3.0 with his permission." },
+	{ _line_text, "Stencil shadows after V (Scarlet-Noble)'s Halo 2 Enhanced; shadow volume method after id Software's Doom 3 source (GPL)." },
 	{ _line_text, "HUD art: Aerocatia and Jessie (Halo PC Restored)." },
 	{ _line_text, "Interface font: fizzy (Cyborg Interface Gothic)." },
 	{ _line_text, "Controller icons: snapchipper." },
