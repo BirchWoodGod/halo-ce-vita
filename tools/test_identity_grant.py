@@ -105,6 +105,25 @@ int main(void)
 	make(g, seed, issuer.key_id, 3, now + 10, now, account, 0x2, 0);
 	CHECK(identity_parse_grant(g, IDENTITY_GRANT_SIZE, &grant) == 0);
 	CHECK(IDENTITY_GRANT_SIZE == 112);
+	/* (grants ride with the certificate: a saved one over an hour old is
+	refreshed at start, a newer one waits for its time) */
+	{
+		struct identity_state state;
+		struct identity_device device;
+
+		memset(&state, 0, sizeof(state));
+		memset(&device, 0, sizeof(device));
+		device.issued = now - 2 * 86400;
+		device.expires = now + 5 * 86400;
+		identity_have_certificate(&state, &device, 0, now);
+		CHECK(identity_due(&state, 1, now) == IDENTITY_STEP_NONE);
+		identity_saved_certificate_taken(&state, now);
+		CHECK(identity_due(&state, 1, now) == IDENTITY_STEP_REFRESH);
+		device.issued = now - 600;
+		identity_have_certificate(&state, &device, 0, now);
+		identity_saved_certificate_taken(&state, now);
+		CHECK(identity_due(&state, 1, now) == IDENTITY_STEP_NONE);
+	}
 	printf("%s\n", failed ? "FAILED" : "ok");
 	return failed != 0;
 }
