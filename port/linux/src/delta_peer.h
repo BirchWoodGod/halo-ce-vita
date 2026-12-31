@@ -1661,6 +1661,17 @@ certificate, for the account its Halo profile proves as, checked against
 the home network's root keys (offline too): 1 with its unlock and role bits,
 0 none */
 int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles);
+/* ... the same grant's record and its issuer's certificate as they came
+(IDENTITY_GRANT_SIZE and IDENTITY_ISSUER_SIZE bytes), for a joiner to tell
+its host: 1, or 0 none */
+int delta_peer_game_local_grant_record(int local_player, int title, unsigned char *grant_data, unsigned char *issuer_data);
+/* ... and the host's check of a grant a machine's player told it (Halo 3's
+joiners: h2_nameplate.c's kind 58, direction 2): the issuer by the home
+network's root keys, the grant by the issuer, in date, for the title and
+for the account the player's checked card proves (bound in an internet
+game, as the account marks are): 1 with its unlock bits, 0 none */
+int delta_peer_game_player_grant(int machine_index, int local_player, int title, const unsigned char *grant_data,
+	const unsigned char *issuer_data, unsigned long *unlocks);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time

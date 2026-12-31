@@ -215,6 +215,14 @@ issued in its time and in date (IDENTITY_OK) */
 int identity_parse_grant(const unsigned char *data, int size, struct identity_grant *grant);
 int identity_check_grant(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	unsigned long now, struct identity_grant *grant);
+/* an account grant another machine sent with its issuer's certificate (a
+joiner's, to its host): the issuer signed by one of the root keys and in
+date, the grant signed by that issuer, in date, for the title and naming the
+account the player proved (IDENTITY_OK); IDENTITY_NOT_MINE for another
+title's or account's. A grant is never taken on the sender's word */
+int identity_check_account_grant(const unsigned char *grant_data, const unsigned char *issuer_data,
+	const unsigned char (*roots)[IDENTITY_KEY_SIZE], int root_count, unsigned long now, int title,
+	const unsigned char *account, struct identity_grant *grant);
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked);
 int identity_check_revoked(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	struct identity_revoked *revoked);

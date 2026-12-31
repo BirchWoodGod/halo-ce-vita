@@ -449,7 +449,7 @@ The `direction` byte (`h2_nameplate.c`):
 |---|---|
 | 0 | A joiner's nameplate grant (CPLT), to the host |
 | 1 | The host's table of the lobby's nameplates |
-| 2 | Kept for a joiner's account grant (CGRT) to the host; not sent yet |
+| 2 | A joiner's Halo 3 account grant (CGRT) and its issuer's certificate (CISS), to the host (Halo 3 mode alone): version (1, 1), direction (1, 2), local player (1, 0 to 3), title (1, 3), CGRT (112), CISS (112); an all-zero CGRT and CISS take the player's back. The host keeps it for the game and checks it against the player's card ([link.md](link.md#account-grants)) |
 
 ## Map families
 
