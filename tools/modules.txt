@@ -602,6 +602,10 @@ port/linux/game/halo3/h3_tags.c                                     modes/halo3 
 port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
 port/linux/game/halo3/h3_hitreg.c                                   modes/halo3       halo2
 
+# port/linux/game/reach (built only with configure.py --reach)
+port/linux/game/reach/reach_geometry.c                              modes/reach       reach
+port/linux/game/reach/reach_level.c                                 modes/reach       reach
+
 port/linux/game/halo2_mode.c                                        modes/halo2       port-game       pthreads
 port/linux/game/headhunter.c                                        gameplay          port-game
 port/linux/game/hit_sound.c                                         audio             port-game

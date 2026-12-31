@@ -18,13 +18,17 @@ MCC's Halo 3 (13, a 0x4000 byte header: 'foot' at 0x3FFC) and the Xbox
 360's Halo 3 (11, big-endian, 'foot' at 0x2FFC). All three MCC games share
 version 13 and differ only in where the header ends (checked on MCC's own
 files); MCC's other games (Reach, Halo 2 Anniversary's multiplayer) have
-none of these.
+none of these. (Reach's, Halo 3's header with no 'foot', is read as Halo 3's
+only with configure.py --reach and HALO_REACH=1: reach/reach_cache.h.)
 */
 
 #ifndef CONTENT_MAP_HEADER_H
 #define CONTENT_MAP_HEADER_H
 
 #include "content_bytes.h"
+#ifdef HALO_REACH
+#include "reach/reach_cache.h"
+#endif
 
 /* ---------- constants */
 
@@ -270,6 +274,12 @@ CONTENT_BYTES_INLINE int content_map_kind_of_little_endian(const unsigned char *
 		{
 			return CONTENT_MAP_KIND_HALO3_MCC;
 		}
+		/* (Reach's, read by Halo 3's reader: only with configure.py --reach
+		and HALO_REACH=1, reach_cache.h; else no kind, as before) */
+#ifdef HALO_REACH
+		if (reach_header_is_reach(header, size))
+			return CONTENT_MAP_KIND_HALO3_MCC;
+#endif
 		return CONTENT_MAP_KIND_UNKNOWN;
 	default:
 		return CONTENT_MAP_KIND_UNKNOWN;

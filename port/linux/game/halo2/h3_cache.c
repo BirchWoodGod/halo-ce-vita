@@ -51,6 +51,9 @@ tag fields 0): they are opened for their pages only.
 #include "h3_x360.h"
 #include "h3_map_variant.h"
 #include "h2_workshop_maps.h"
+#ifdef HALO_REACH
+#include "../reach/reach_cache.h"
+#endif
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
 #include <stdio.h>
@@ -111,6 +114,12 @@ enum
 	H3_PLAY_SHARED_SIZE = 0x108,
 	H3_WINDOW = 0x10000,
 	H3_STRING_SET_MAXIMUM = 16,
+	/* (the room for them: Reach's maps have more, reach_cache.h) */
+#ifdef HALO_REACH
+	H3_STRING_SET_ROOM = REACH_STRING_SET_MAXIMUM,
+#else
+	H3_STRING_SET_ROOM = H3_STRING_SET_MAXIMUM,
+#endif
 	/* (a page read where it is used: h3_cache_page_range_read) its access
 	points' spacing in its uncompressed bytes, and a point's window - the
 	deflate stream's dictionary, the 32 KB of output before it */
@@ -131,6 +140,8 @@ struct h3_file
 {
 	FILE *file;
 	boolean x360;               /* the Xbox 360's (version 11, big-endian: h3_x360.h) */
+	boolean reach;              /* Reach's (reach_cache.h: only with configure.py --reach and HALO_REACH=1) */
+	unsigned long pointer_bias; /* what a tag pointer's address adds: Reach's (reach_cache.h), else 0 */
 	unsigned long file_size;
 	unsigned long section_offset[4];
 	unsigned long section_size[4];
@@ -176,7 +187,7 @@ struct h3_cache
 	unsigned long *locale_offsets;
 	char *locale_data;
 	unsigned long locale_size;
-	unsigned long string_sets[H3_STRING_SET_MAXIMUM];
+	unsigned long string_sets[H3_STRING_SET_ROOM];
 	long string_set_count;
 
 	/* (h3_cache_overlay_block) tag blocks given other elements for this cache's readers: the block at
@@ -387,8 +398,18 @@ H3_ALIGN static boolean file_open(struct h3_file *f, char const *path, unsigned 
 		}
 		return TRUE;
 	}
+#ifdef HALO_REACH
+	/* (Reach's: Halo 3's header with no 'foot' there, and its own at 0x9FFC: reach_cache.h) */
+	{
+		unsigned char foot[4];
+
+		f->reach = (boolean)(reach_header_is_reach(header, H3_CACHE_HEADER_SIZE) &&
+			file_read_at(f->file, REACH_FOOTER_OFFSET, foot, sizeof(foot)) && reach_footer_is_reach(foot));
+	}
+	f->pointer_bias = f->reach ? REACH_POINTER_BIAS : 0;
+#endif
 	if (le32(header) != H3_HEADER_SIGNATURE ||
-		le32(header + 4) != H3_CACHE_VERSION || le32(header + 0x3FFC) != H3_FOOTER_SIGNATURE)
+		le32(header + 4) != H3_CACHE_VERSION || (le32(header + 0x3FFC) != H3_FOOTER_SIGNATURE && !f->reach))
 	{
 		goto failed;
 	}
@@ -453,7 +474,7 @@ H3_ALIGN static unsigned char const *block_get(struct h3_cache *cache, unsigned 
 /* a 32-bit tag pointer as an address (NONE: not in the section) */
 H3_ALIGN static unsigned long address_of_pointer(struct h3_cache const *cache, unsigned long pointer)
 {
-	unsigned long long va = (unsigned long long)pointer << 2;
+	unsigned long long va = ((unsigned long long)pointer << 2) + (pointer ? cache->map.pointer_bias : 0);
 
 	if (!pointer || va < cache->virtual_base || va - cache->virtual_base >= cache->map.section_size[2])
 		return 0xFFFFFFFFUL;
@@ -984,7 +1005,7 @@ H3_ALIGN static void tags_table_mcc(struct h3_cache *cache, long group_count, un
 
 	if (!cache->section)
 		return;
-	rule.virtual_base = cache->virtual_base;
+	rule.virtual_base = cache->virtual_base - cache->map.pointer_bias;
 	rule.shift = 2;
 	if (!native_tags_begin(&cache->tags, cache->section, cache->map.section_size[2], &rule, cache->tag_count))
 		return;
@@ -1086,6 +1107,11 @@ H3_ALIGN static void tags_table_x360(struct h3_cache *cache, unsigned char const
 }
 
 /* ---------- public code */
+
+H3_ALIGN boolean h3_cache_is_reach(struct h3_cache const *cache)
+{
+	return cache && cache->map.reach;
+}
 
 H3_ALIGN boolean h3_cache_file_is_halo3(char const *path)
 {
@@ -1248,9 +1274,9 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 		{
 			long set_count = (long)le32(header + 0x40);
 			unsigned long sets = (le32(header + 0x44) + debug_mask) & 0xFFFFFFFFUL;
-			unsigned char raw[4 * H3_STRING_SET_MAXIMUM];
+			unsigned char raw[4 * H3_STRING_SET_ROOM];
 
-			if (set_count < 1 || set_count > H3_STRING_SET_MAXIMUM || !file_read_at(cache->map.file, sets, raw, 4 * (unsigned long)set_count))
+			if (set_count < 1 || set_count > (cache->map.reach ? H3_STRING_SET_ROOM : H3_STRING_SET_MAXIMUM) || !file_read_at(cache->map.file, sets, raw, 4 * (unsigned long)set_count))
 			{
 				why_set(why, why_size, "its string ids are damaged");
 				goto failed;

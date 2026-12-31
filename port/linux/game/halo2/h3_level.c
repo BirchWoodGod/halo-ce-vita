@@ -66,6 +66,9 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_make_state.h"
 #include "h3_coop.h"
 #include "h3_cache.h"
+#ifdef HALO_REACH
+#include "../reach/reach_level.h"
+#endif
 #include "h3_x360.h"
 #include "h2_level.h"
 #include "h3_sandbox.h"
@@ -30808,6 +30811,17 @@ H3_ALIGN static boolean level_make(
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
 	if (h3_odst)
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
+#endif
+#ifdef HALO_REACH
+	/* (Reach's map: read as far as it is, then a plain reason: reach_level.h) */
+	if (h3_cache_is_reach(build->cache))
+	{
+		char reach_why[H3_CACHE_WHY_SIZE];
+
+		reach_level_refuse(build->cache, name, reach_why, sizeof(reach_why));
+		build_fail(build, reach_why);
+		goto done;
+	}
 #endif
 	{
 		long sbsp = h3_cache_find_tag(build->cache, 'sbsp', NULL);

@@ -484,6 +484,9 @@ static short map_family(
 have them */
 char const *h3_menu_basic_map_title(char const *file);
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);
+#ifdef HALO_REACH
+#include "reach/reach_level.h"
+#endif
 
 /* a Halo 3 map's file (<file>@halo3, Halo 3 mode's own) into file: FALSE
 for any other map, or outside Halo 3 mode */
@@ -5515,7 +5518,14 @@ static void draw_map_picture(
 				char halo3_file[BROWSER_MAP_LENGTH];
 
 				if (halo3_map_file(map, halo3_file, sizeof(halo3_file)))
+				{
 					kind = "Halo 3";
+#ifdef HALO_REACH
+					/* (Reach's maps, read in Halo 3 mode: reach_level.h) */
+					if (reach_map_game(halo3_file))
+						kind = reach_map_game(halo3_file);
+#endif
+				}
 			}
 #endif
 			draw_card(map_label, kind, map_family_color(family), x, y, width, height);
