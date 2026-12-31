@@ -928,7 +928,8 @@ keys) HALO_ARMOR_GRANT_TEST names, for each of this machine's local players
 in turn, split by ";", a file of a test-signed issuer certificate, device
 certificate and grants in hex, a line each, or nothing for none: that
 player's own grant of the title, checked as one */
-static int grant_test(int local_player, int title, unsigned long *unlocks, unsigned long *roles)
+static int grant_test_record(int local_player, int title, unsigned long *unlocks, unsigned long *roles,
+	unsigned char *record, unsigned char *record_issuer)
 {
 	const char *list = getenv("HALO_ARMOR_GRANT_TEST");
 	char path[512], line[2 + IDENTITY_GRANTS_MOST][1024];
@@ -978,10 +979,19 @@ static int grant_test(int local_player, int title, unsigned long *unlocks, unsig
 		{
 			*unlocks = grant.unlocks;
 			*roles = grant.roles;
+			if (record)
+				memcpy(record, grant_data, IDENTITY_GRANT_SIZE);
+			if (record_issuer)
+				memcpy(record_issuer, issuer_data, IDENTITY_ISSUER_SIZE);
 			return 1;
 		}
 	}
 	return 0;
+}
+
+static int grant_test(int local_player, int title, unsigned long *unlocks, unsigned long *roles)
+{
+	return grant_test_record(local_player, title, unlocks, roles, NULL, NULL);
 }
 #endif
 
@@ -1026,6 +1036,87 @@ int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlo
 #else
 	(void)local_player;
 	(void)title;
+	return 0;
+#endif
+}
+
+int delta_peer_game_local_grant_record(int local_player, int title, unsigned char *grant_data, unsigned char *issuer_data)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_device device;
+	struct identity_grant grant;
+	unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+	char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+	int choice, certificate_size, tag_length;
+
+#ifdef HALO_IDENTITY_TEST_KEY
+	if (getenv("HALO_ARMOR_GRANT_TEST"))
+	{
+		unsigned long unlocks, roles;
+
+		return grant_test_record(local_player, title, &unlocks, &roles, grant_data, issuer_data);
+	}
+#endif
+	/* (the grant that came with the certificate this player proves with, for
+	its account: the host checks it again, against the card) */
+	choice = profile_names_local_account(local_player, account);
+	if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length) ||
+		!browser_identity_grant(title, grant_data, issuer_data) ||
+		!identity_parse_grant(grant_data, IDENTITY_GRANT_SIZE, &grant) ||
+		memcmp(grant.account, device.account, IDENTITY_ID_SIZE))
+	{
+		return 0;
+	}
+	return 1;
+#else
+	(void)local_player;
+	(void)title;
+	(void)grant_data;
+	(void)issuer_data;
+	return 0;
+#endif
+}
+
+int delta_peer_game_player_grant(int machine_index, int local_player, int title, const unsigned char *grant_data,
+	const unsigned char *issuer_data, unsigned long *unlocks)
+{
+	*unlocks = 0;
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	{
+		struct delta_peer_identity identity;
+		struct identity_grant grant;
+		const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+		time_t now = time(NULL);
+		int root_count, result;
+
+		if (now <= 0 || !grant_data || !issuer_data)
+			return 0;
+		/* (the player's checked card, as the account marks are: bound in an
+		internet game, a checked card of this network's on system link) */
+		if (!delta_peer_game_player_identity(machine_index, local_player, &identity) || identity.other_network ||
+			(!identity.bound && delta_game.peer.moderation_binding_length))
+		{
+			return 0;
+		}
+		roots = networks_home_roots(&root_count);
+		result = identity_check_account_grant(grant_data, issuer_data, roots, root_count, (unsigned long)now, title,
+			identity.account, &grant);
+		if (result != IDENTITY_OK)
+		{
+			if (getenv("HALO_H3_ARMOR_LOG"))
+				platform_log("h3 armor: machine %d player %d: a grant that doesn't check (%d): none", machine_index,
+					local_player, result);
+			return 0;
+		}
+		*unlocks = grant.unlocks;
+		return 1;
+	}
+#else
+	(void)machine_index;
+	(void)local_player;
+	(void)title;
+	(void)grant_data;
+	(void)issuer_data;
 	return 0;
 #endif
 }
