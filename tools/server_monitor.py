@@ -259,7 +259,7 @@ def run_locked(args, marker):
         "HALO_MONITOR_FREE_SLOTS": str(args.free_slots),
         "HALO_MONITOR_KEEP_TEXT": "true" if args.keep_text else "false",
         # a quiet guest: internet play to join, nothing listed or reported,
-        # no voice, no profile, no map downloads, no updates, no Discord
+        # no voice, no map downloads, no updates, no Discord
         "HALO_NET_ONLINE": "true",
         "HALO_NET_LIST_GAMES": "false",
         "HALO_NET_REPORT_GAMES": "false",
@@ -267,7 +267,6 @@ def run_locked(args, marker):
         "HALO_NET_JOIN_FROM_CLIPBOARD": "never",
         "HALO_NET_VOICE": "false",
         "HALO_VOICE_CHAT": "off",
-        "HALO_NET_SHARE_PROFILE": "false",
         "HALO_NET_MAP_DOWNLOADS_FROM_HOST": "off",
         "HALO_UPDATE_AUTO": "false",
         "HALO_DISCORD_APPLICATION": "",

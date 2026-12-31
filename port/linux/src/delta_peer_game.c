@@ -282,10 +282,12 @@ static int hex_digit(char character)
 
 #endif
 
-/* the profile's claim: this copy's public player ID (the site's), only if
-its player chose to share it (network.share_profile: a profile is opt-in,
-and the ID is the same in every game); the revision is not known to the
-game yet (0). This copy still sees the profiles others share */
+/* the profile's claim: this copy's public player ID (the site's), once the
+copy is signed in to a Delta profile (browser_profile_linked: a copy that
+never signed in sends no ID, which is the same in every game); the revision
+is not known to the game yet (0). Other players' games show the profile's
+public card by it. SHARE MY PROFILE is the site's own (the profile page
+public), and changes nothing here */
 static int local_profile(struct delta_wire_profile *profile)
 {
 #ifdef HALO_GAME_BROWSER
@@ -293,7 +295,7 @@ static int local_profile(struct delta_wire_profile *profile)
 	int index;
 
 	memset(profile, 0, sizeof(*profile));
-	if (!config_boolean("network.share_profile") || browser_headless() || !browser_player_id(hex, sizeof(hex)))
+	if (browser_headless() || !browser_profile_linked(NULL, 0) || !browser_player_id(hex, sizeof(hex)))
 		return 0;
 	for (index = 0; index < DELTA_WIRE_PLAYER_ID_SIZE; index++)
 	{
@@ -309,13 +311,13 @@ static int local_profile(struct delta_wire_profile *profile)
 	memset(profile, 0, sizeof(*profile));
 #if defined(HALO_CONSOLE_PROFILE_ID)
 	/* (only a console its player linked (Link Profile) or gave an identity
-	file: on a console that is the player's consent, where a desktop build
-	asks for network.share_profile) */
+	file: on a console that is its signing in, as browser_profile_linked
+	is on the desktop) */
 	return console_profile_id(profile->player_id);
 #elif defined(HALO_XBOX_CONSOLE)
 	/* (only a copy the player gave an identity file: on a console the file
-	being there is the player's consent, where a desktop build asks for
-	network.share_profile) */
+	being there is its signing in, as browser_profile_linked is on the
+	desktop) */
 	return xbox_player_id(profile->player_id);
 #else
 	return 0;
@@ -547,7 +549,9 @@ static int game_identity_check(void *context, const struct delta_wire_id_proof *
 profile_names_local_account's) and the name it shows, the handle in the
 capitals the profile picked, as the site last answered (none: the handle):
 1 when this copy holds an in-date certificate with a profile for that
-account and its player shares their profile (network.share_profile) */
+account. A signed-in player always shows who they are in a game (their
+verified name, plate, grants and badges): SHARE MY PROFILE is only whether
+their profile page is public on the site (#4768) */
 static int local_certificate(int choice, const unsigned char *account, unsigned char *certificate,
 	int *certificate_size, unsigned char *issuer, struct identity_device *device, char *tag, int *tag_length)
 {
@@ -555,7 +559,7 @@ static int local_certificate(int choice, const unsigned char *account, unsigned 
 	static struct delta_profile profile;
 	int length;
 
-	if (!choice || !config_boolean("network.share_profile") || browser_headless() ||
+	if (!choice || browser_headless() ||
 		!browser_identity_card(choice == 2 ? account : NULL, certificate, certificate_size, issuer, device) ||
 		!device->handle[0])
 	{

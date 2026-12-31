@@ -97,8 +97,9 @@ purpose:
   a server) has a host ignore the caveats, co-op's included, for testing.
 - The scoreboard shows platform logos only in a game played over Delta Peer,
   and none for an unknown platform (`display.scoreboard_platforms`).
-- A copy shares its profile over Delta Peer only with
-  `network.share_profile`.
+- A copy signed in to a Delta profile always proves it over Delta Peer (its
+  verified name, plate and grants) and sends its player ID. SHARE MY PROFILE
+  is the site's public service record, not a game setting (#4768).
 
 The signed table's `platform_policy` section is reserved; no build reads it
 yet (the hook is `delta_peer_platform_policy()` in `delta_peer_game.c`).

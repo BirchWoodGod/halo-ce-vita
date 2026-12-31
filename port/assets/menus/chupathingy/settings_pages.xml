@@ -313,12 +313,11 @@
 		<on event="a" run="port settings accept"/>
 		<on event="y" run="port settings defaults"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/view_main" x="54" y="73"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_share_profile" x="54" y="73"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_stats" x="54" y="103"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_heatmaps" x="54" y="133"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_show_clan_tag" x="54" y="163"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_profile_names" x="54" y="193"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_link_friends" x="54" y="223"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_stats" x="54" y="73"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_heatmaps" x="54" y="103"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_show_clan_tag" x="54" y="133"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_profile_names" x="54" y="163"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_link_friends" x="54" y="193"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/view_friends" x="54" y="73"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_appear_offline" x="54" y="73"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_friend_requests" x="54" y="103"/>
@@ -340,12 +339,11 @@
 		<data input="port settings help"/>
 		<on event="created" run="port settings views init"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/view_main" x="54" y="73"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_share_profile" x="54" y="73"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_stats" x="54" y="103"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_heatmaps" x="54" y="133"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_show_clan_tag" x="54" y="163"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_profile_names" x="54" y="193"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_link_friends" x="54" y="223"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_stats" x="54" y="73"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_heatmaps" x="54" y="103"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_show_clan_tag" x="54" y="133"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_profile_names" x="54" y="163"/>
+		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_link_friends" x="54" y="193"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/view_friends" x="54" y="73"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_appear_offline" x="54" y="73"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_friend_requests" x="54" y="103"/>
@@ -361,29 +359,20 @@
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/view_main" width="1" height="1">
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_share_profile" width="512" height="28" flags="pass_unhandled_to_focused_child" bitmap="bitmaps/option_bkds" color="#FF2896FF">
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/share_profile_label"/>
-		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/share_profile_spinner" x="320" y="1"/>
-	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/share_profile_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="0" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
-	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/share_profile_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="ON|OFF" setting="network.share_profile" values="true|false" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
-		<on event="created" run="port setting load"/>
-	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_stats" width="512" height="28" flags="pass_unhandled_to_focused_child" bitmap="bitmaps/option_bkds" color="#FF2896FF">
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_stats_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_stats_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_stats_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="1" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_stats_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="0" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_stats_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="NO|YES" setting="site.hide_stats" values="false|true" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_stats_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="ON|OFF" setting="site.hide_stats" values="false|true" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/op_hide_heatmaps" width="512" height="28" flags="pass_unhandled_to_focused_child" bitmap="bitmaps/option_bkds" color="#FF2896FF">
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_heatmaps_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_heatmaps_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_heatmaps_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="2" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_heatmaps_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="1" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/hide_heatmaps_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="NO|YES" setting="site.hide_heatmaps" values="false|true" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -392,7 +381,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/show_clan_tag_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/show_clan_tag_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/show_clan_tag_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="3" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/show_clan_tag_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="2" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/show_clan_tag_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="ON|OFF" setting="site.show_clan_tag" values="true|false" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -401,7 +390,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/profile_names_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/profile_names_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/profile_names_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="4" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/profile_names_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="3" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/profile_names_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="ON|OFF" setting="display.profile_names" values="true|false" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -412,7 +401,7 @@
 		<on event="left_mouse" run="mouse emit accept event"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/link_friends_label"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/link_friends_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="5" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/link_friends_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="4" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/view_friends" width="1" height="1">
 	</widget>
@@ -420,7 +409,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/appear_offline_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/appear_offline_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/appear_offline_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="6" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/appear_offline_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="5" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/appear_offline_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="NO|YES" setting="site.appear_offline" values="false|true" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -429,7 +418,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/friend_requests_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/friend_requests_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/friend_requests_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="7" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/friend_requests_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="6" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/friend_requests_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="EVERYONE|FRIENDS+|NOBODY" setting="site.friend_requests" values="everyone|friends_of_friends|nobody" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -438,7 +427,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/who_can_join_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/who_can_join_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/who_can_join_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="8" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/who_can_join_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="7" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/who_can_join_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="FRIENDS|ANYONE|INVITE ONLY" setting="site.who_can_join" values="friends|anyone|invite" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -447,7 +436,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/clan_presence_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/clan_presence_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/clan_presence_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="9" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/clan_presence_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="8" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/clan_presence_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="FRIENDS|FRIENDS+CLAN" setting="site.clan_presence" values="friends|friends_and_clan" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -456,7 +445,7 @@
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/page_presence_label"/>
 		<child widget="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/page_presence_spinner" x="320" y="1"/>
 	</widget>
-	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/page_presence_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="10" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/page_presence_label" type="text" controller="1" width="300" height="22" string_list="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels" string_index="9" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
 	<widget name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/page_presence_spinner" type="spinner" left="3" top="2" width="147" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="FRIENDS|EVERYONE" setting="site.page_presence" values="friends|everyone" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="bitmaps/arrow_sm_left" footer_bitmap="bitmaps/arrow_sm_right" header_bounds="7 -6 19 0" footer_bounds="7 150 19 156">
 		<on event="created" run="port setting load"/>
@@ -473,7 +462,6 @@
 	</widget>
 	<strings name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/labels">
 		<string text="SHARE MY PROFILE:"/>
-		<string text="HIDE MY RECORD:"/>
 		<string text="HIDE MY HEATMAPS:"/>
 		<string text="SHOW CLAN TAG:"/>
 		<string text="SHOW PROFILE NAMES:"/>
@@ -486,8 +474,7 @@
 	</strings>
 	<strings name="main_menu/settings_select/player_setup/player_profile_edit/delta_privacy_setup/help_strings">
 		<string text=""/>
-		<string text="Show your verified Delta name to Chupathingy players."/>
-		<string text="Hide your record from other players."/>
+		<string text="Your profile page on chupathingy.org is public."/>
 		<string text="Hide your heatmaps from other players."/>
 		<string text="Show your clan tag to Chupathingy players."/>
 		<string text="Show players by their Delta names."/>

@@ -369,7 +369,7 @@ symbols in this file:
 short main_get_solo_level_from_name(char const *name);
 #endif
 
-/* port: a player who shares their Delta profile, by its name on the
+/* port: a player signed in to Delta, by their profile's name on the
 pregame screen (port/linux/game/profile_names.c): their own line, and a
 machine of one player (its panel names the machine); others as before */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
