@@ -445,6 +445,7 @@ source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
 source/interface/hud_nav_points.c ff493b3ea82e6b72
 source/interface/hud_unit.c ad6f949b7a58fd14
 source/interface/interface.c 2058f4bb7e5b83d4
+source/interface/interface.c 341d6f4564abdc59
 source/interface/motion_sensor.c 0d9249e71f80738a
 source/interface/motion_sensor.c 12f456bd595420d7
 source/interface/motion_sensor.c 159a5f783a431d07
@@ -565,9 +566,11 @@ source/main/main.c 478239c03e57f907
 source/main/main.c 5882069e87a28e6e
 source/main/main.c 6377f6c9d714b3ba
 source/main/main.c 843af841ec6d6f8a
+source/main/main.c 87e6eb16681461ca
 source/main/main.c 8b05ba327396422e
 source/main/main.c aa62ef0461203ff0
 source/main/main.c aac1b9392f57987c
+source/main/main.c ac9a524e99a16c74
 source/main/main.c af629a500cb53b54
 source/main/main.c af78b13e28c5a5ca
 source/main/main.c b6e509a956ae34fb
