@@ -30684,6 +30684,10 @@ void h3_load_progress_end(char const *name)
 	pthread_mutex_unlock(&h3lp.lock);
 }
 
+#ifdef HALO_REACH
+#include "../reach/reach_make.inc"
+#endif
+
 H3_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -30813,15 +30817,21 @@ H3_ALIGN static boolean level_make(
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
 #endif
 #ifdef HALO_REACH
-	/* (Reach's map: read as far as it is, then a plain reason: reach_level.h) */
+	/* (Reach's map: its level given the make in Halo 3's layouts, stand-ins: reach_make.inc) */
 	if (h3_cache_is_reach(build->cache))
 	{
-		char reach_why[H3_CACHE_WHY_SIZE];
+		/* (Reach's maps hold the groups the ODST test looks for: never read as ODST's) */
+		h3_odst = FALSE;
+		if (part_only || !reach_level_tags(build))
+		{
+			char reach_why[H3_CACHE_WHY_SIZE];
 
-		reach_level_refuse(build->cache, name, reach_why, sizeof(reach_why));
-		build_fail(build, reach_why);
-		goto done;
+			reach_level_refuse(build->cache, name, reach_why, sizeof(reach_why));
+			build_fail(build, build->result->why[0] ? build->result->why : reach_why);
+			goto done;
+		}
 	}
+	else
 #endif
 	{
 		long sbsp = h3_cache_find_tag(build->cache, 'sbsp', NULL);
@@ -31106,8 +31116,13 @@ part_things_done:
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
 	phase = vita_host_time_us();
 	h3_load_make_step("read", H3LP_READ, 2500.0f);
+#ifdef HALO_REACH
+	if (h3_cache_is_reach(build->cache) ? !reach_level_read(build) : !level_read(build))
+		goto done;
+#else
 	if (!level_read(build))
 		goto done;
+#endif
 	make_times.read = vita_host_time_us() - phase;
 	PARTS_CHECK("read");
 	HEAP_SAMPLE();
@@ -31127,8 +31142,13 @@ part_things_done:
 	}
 	phase = vita_host_time_us();
 	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
+#ifdef HALO_REACH
+	if (h3_cache_is_reach(build->cache) ? !reach_level_gather(build) : !level_gather(build))
+		goto done;
+#else
 	if (!level_gather(build))
 		goto done;
+#endif
 	make_times.gather = vita_host_time_us() - phase;
 	PARTS_CHECK("gather");
 	HEAP_SAMPLE();
