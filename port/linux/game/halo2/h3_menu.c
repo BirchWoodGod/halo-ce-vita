@@ -2683,7 +2683,7 @@ static void armour_locks_refresh(void)
 			for (i = 0; i < h3m_armor[species][region].count; i++)
 			{
 				struct h3m_option *option = &h3m_armor[species][region].options[i];
-				boolean locked = strcmp(option->key, "default") && !h3_armor_open(species, option->key, proofs);
+				boolean locked = strcmp(option->key, "default") && !h3_armor_open(species, region, option->key, proofs);
 
 				if (!option->own_name)
 					continue;
