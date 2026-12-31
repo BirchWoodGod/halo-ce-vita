@@ -194,10 +194,11 @@ struct privacy_row
 
 static struct privacy_row const privacy_rows[] =
 {
-	{ "SHARE MY PROFILE", _privacy_game, "network.share_profile", { "false", "true" }, { "OFF", "ON" },
-		"Show your verified Delta name to Chupathingy players." },
-	{ "HIDE MY RECORD", _privacy_site, "hide_stats", { "false", "true" }, { "NO", "YES" },
-		"Hide your record from other players." },
+	/* (the site's public service record, hide_stats: off, the profile's
+	page and record show to nobody else. In games a signed-in player always
+	shows who they are, #4768) */
+	{ "SHARE MY PROFILE", _privacy_site, "hide_stats", { "false", "true" }, { "ON", "OFF" },
+		"Your profile page on chupathingy.org is public." },
 	{ "HIDE MY HEATMAPS", _privacy_site, "hide_heatmaps", { "false", "true" }, { "NO", "YES" },
 		"Hide your heatmaps from other players." },
 	{ "SHOW CLAN TAG", _privacy_site, "show_clan_tag", { "true", "false" }, { "ON", "OFF" },
@@ -2338,8 +2339,7 @@ static void draw_privacy(
 	for (index = 0; index < NUMBEROF(privacy_rows); index++)
 	{
 		struct privacy_row const *row = &privacy_rows[index];
-		char const *row_group = row->kind == _privacy_site ? "ON THE SITE" :
-			!strcmp(row->name, "display.profile_names") ? "ELSEWHERE" : "IN GAMES";
+		char const *row_group = row->kind == _privacy_site ? "ON THE SITE" : "IN GAMES";
 		short value = privacy_value(row);
 		boolean picked = profile_screen.in_panel && index == profile_screen.row;
 		boolean off = value == NONE;

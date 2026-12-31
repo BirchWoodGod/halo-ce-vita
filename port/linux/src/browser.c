@@ -2888,8 +2888,8 @@ static void card_found(void *context, const char *id, const struct delta_profile
 }
 
 /* the cards of the players the game asked about (browser_player_card),
-CARDS_PER_REQUEST at a time: their public profile cards, by the IDs they
-chose to share in a game (Delta Peer's profile, network.share_profile).
+CARDS_PER_REQUEST at a time: their public profile cards, by the IDs their
+copies sent in a game (Delta Peer's profile, once signed in).
 No key goes; the IDs go to an HTTPS game list alone */
 static void update_cards(void)
 {

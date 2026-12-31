@@ -941,6 +941,36 @@ def test_retired_setting(program, directory, defaults, kind):
 	check(values["game.start_with_one_player"] == "false", f"retired/environment 0: {values}")
 
 
+def test_share_profile_retired(program, directory, defaults, kind):
+	"""network.share_profile, retired with nothing in its place (config_renamed
+	in port_config.c, #4768): a signed-in player always shows who they are in
+	a game, and SHARE MY PROFILE is the site's (Delta Profile > Privacy). A new
+	file does not list it; an older one that has it, on or off, loads without
+	a word about an unknown setting and loses its lines (help text too) once;
+	its environment variable is not a setting any more."""
+	text = fresh_file(Case(program, directory / "share_profile_new"), kind)
+	check("share_profile" not in text and "HALO_NET_SHARE_PROFILE" not in text,
+		"share_profile: a new file lists it")
+	old_block = ("\n# SHARE MY PROFILE: send your verified Delta name and your player ID\n"
+		"# to other Chupathingy players over Delta. false: they see your game\n"
+		"# name.\n# (for one run: HALO_NET_SHARE_PROFILE)\n")
+	for name, line in (("on", "share_profile = true\n"), ("off", "share_profile = false\n"),
+			("commented", "# share_profile = false\n")):
+		case = Case(program, directory / f"share_profile_{name}")
+		text = fresh_file(case, kind)
+		if "\n[network]\n" not in text:
+			check(False, f"share_profile/{name}: no [network]")
+			return
+		case.path.write_text(text.replace("\n[network]\n", "\n[network]\n" + old_block + line, 1))
+		_, output = case.get("game.start_with_one_player")
+		check("unknown setting" not in output and "cannot be read" not in output, f"share_profile/{name}: {output}")
+		after = case.text()
+		check("share_profile" not in after and "SHARE MY PROFILE" not in after and "HALO_NET_SHARE_PROFILE" not in after,
+			f"share_profile/{name}: the old lines stay")
+		case.get("game.start_with_one_player")
+		check(case.text() == after, f"share_profile/{name}: the file changed on the next start")
+
+
 def test_delta_renamed(program, directory, defaults, kind):
 	"""The Guide's settings, named DELTA's in v0.9.1 (config_renamed in
 	port_config.c): a 0.9.0 file with controls.guide, controls.guide_button
@@ -4324,7 +4354,7 @@ def part_defaults(cc, directory, kind):
 	run_tests(lines, f"{kind}: ", (test_unique_settings, test_new_file, test_previous_release_file,
 		test_answered_first_question, test_start_alone, test_answered_earlier, test_chosen_port_kept,
 		test_file_without_the_settings, test_readded_by_older_version, test_before_config_version,
-		test_renamed_setting, test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write,
+		test_renamed_setting, test_retired_setting, test_share_profile_retired, test_delta_renamed, test_interrupted_write, test_long_string_write,
 		test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set,
 		test_packaged_install, test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs,
 		test_renderer_round_trip, test_look, test_setting_command, test_preset_from_older_files, test_preset_xbox_and_potato,

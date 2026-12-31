@@ -1039,10 +1039,10 @@ CHUPATHINGY_ONLY = {
         # (the help line where Network Setup's is, under its rows)
         "help_top": 376,
         "rows": [
-            ("SHARE MY PROFILE:", "network.share_profile", ON_OFF,
-             "Show your verified Delta name to Chupathingy players.", None),
-            ("HIDE MY RECORD:", "site.hide_stats", [("NO", "false"), ("YES", "true")],
-             "Hide your record from other players.", None),
+            # (the site's public service record: in games a signed-in
+            # player always shows who they are, #4768)
+            ("SHARE MY PROFILE:", "site.hide_stats", [("ON", "false"), ("OFF", "true")],
+             "Your profile page on chupathingy.org is public.", None),
             ("HIDE MY HEATMAPS:", "site.hide_heatmaps", [("NO", "false"), ("YES", "true")],
              "Hide your heatmaps from other players.", None),
             ("SHOW CLAN TAG:", "site.show_clan_tag", ON_OFF,

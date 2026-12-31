@@ -126,8 +126,8 @@ What the first ones carry:
   no platform.
 - **`profile`**: a machine's player ID (16 bytes, the game list's) and its
   profile revision (0 until known); the profile itself is the site's
-  ([link.md](link.md)). It is opt-in, since the ID is the same in every game,
-  and it proves nothing: only a verified player shows by their profile
+  ([link.md](link.md)). Only a copy signed in to a Delta profile sends it,
+  since the ID is the same in every game, and it proves nothing: only a verified player shows by their profile
   ([Verified names](#verified-names)).
 - **`ce_maps`**: the game's map's identity, host to client (MAP), so a client
   with another file of the same name leaves rather than playing a map that is
@@ -1635,12 +1635,11 @@ checked that the challenge came from the host it connected to (the
    game) whose copy can prove them, the client sends **ID_PROOF**: the
    device certificate (CDEV), its issuer's (CISS), the flags, the time it
    signed (Unix seconds), the player's name in their capitals, and the
-   device key's signature (below). A local player proves only when their
-   player shares their profile, their Halo
+   device key's signature (below). A local player proves only when their Halo
    profile is signed in (not a guest), and the copy holds an in-date
    certificate for that account with `play` and a handle. An ID_PROOF with
    a certificate length of 0 withdraws a local player (they signed out of
-   Delta, or stopped sharing).
+   Delta).
 3. The host checks it (below). It keeps a checked proof as that player's
    **card**, with the nonce it checked it with, and sends it as **ID_CARD**
    to every client that agreed. A bound card is also told to its
@@ -1913,8 +1912,8 @@ names the accounts and the device of its players' bound proofs:
 `account=<hex>[,<hex>]`, `device=<hex>`. A machine whose players then make
 a bound proof of a banned account or device is dropped at once. A line with
 only those fields is a ban too. These sit beside the address and hardware
-ID bans, which still work alone. A ban by account only reaches players who
-share their profile; everyone is still checked by
+ID bans, which still work alone. A ban by account only reaches players signed
+in to Delta; everyone is still checked by
 address and hardware ID.
 
 **The server panel** shows a Profile column on its Players page: the name

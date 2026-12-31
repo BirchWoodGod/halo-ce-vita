@@ -23,8 +23,8 @@ the messages use. The site keeps the clan and says what a rank may do; a
 refusal shows in the game's error dialog, in the site's words.
 
 The tag shows before a player's name in the pregame lobby for a player
-whose Delta name is verified (Delta Peer's identity: they share their
-profile, SHARE MY PROFILE) and who shows their tag: their public card's,
+whose Delta name is verified (Delta Peer's identity: they are signed in
+to Delta) and who shows their tag: their public card's,
 the same "[TAG] Name" the scoreboard of Halo 1 draws - profile_names.c -
 (h2_menu_clans_lobby_name). An unverified name never wears a tag.
 

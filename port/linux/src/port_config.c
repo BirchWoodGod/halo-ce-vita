@@ -2310,11 +2310,6 @@ static const struct config_setting config_settings[] =
 	{ "network.coop_enemies_multiplier", _config_integer, "2", "HALO_NET_COOP_ENEMIES_MULTIPLIER", _environment_value,
 		_platform_all,
 		"How many times larger each co-op enemy squad is, from 2 to 32." },
-	{ "network.share_profile", _config_boolean, "false", "HALO_NET_SHARE_PROFILE", _environment_value,
-		_platform_all,
-		"SHARE MY PROFILE: send your verified Delta name and your player ID\n"
-		"to other Chupathingy players over Delta. false: they see your game\n"
-		"name." },
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE)
 	{ "network.share_presence", _config_boolean, "true", "HALO_NET_SHARE_PRESENCE", _environment_value,
 		_platform_all,
@@ -5280,6 +5275,10 @@ static const struct
 	{ "display.map_show_create_game", NULL, NULL, 0 },
 	{ "display.map_sort_create_game", NULL, NULL, 0 },
 	{ "game.mcc_collections", NULL, NULL, 0 },
+	/* SHARE MY PROFILE's, until v0.9.3b: a signed-in player always shows
+	who they are in a game now, and SHARE MY PROFILE is the site's (the
+	profile page public: Delta Profile > Privacy), not config.toml's */
+	{ "network.share_profile", NULL, NULL, 0 },
 };
 
 #define NUMBER_OF_CONFIG_RENAMED (sizeof(config_renamed) / sizeof(config_renamed[0]))

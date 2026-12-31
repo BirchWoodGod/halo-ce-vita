@@ -255,6 +255,7 @@ More settings with a row in the menus. The row is named first.
 | SHOW IN MENUS | `delta.menu_item` | DELTA on the main menu and the Multiplayer menu. On by default on Android, off elsewhere. |
 | NOTIFICATIONS IN GAME, FRIEND ONLINE ALERTS | `delta.notify_in_game`, `delta.notify_online` | The Guide's notifications during a game, and when a friend comes online. Both off by default. |
 | SHOW WHEN I'M PLAYING | `network.share_presence` | See [privacy.md](privacy.md#showing-that-youre-playing). On by default. |
+| SHARE MY PROFILE | (the site's) | Your profile page on chupathingy.org is public: the site's "Public service record" switch, on unless you turn it off. In games a signed-in player always shows by their verified name, plate and unlocks. Delta Profile > Privacy. Until 0.9.3b this was `network.share_profile`, which an older `config.toml` loses on its next start. See [privacy.md](privacy.md#your-verified-name-in-games). |
 
 Settings you leave at their default follow each new version's default, so
 leaving the file alone is always safe. When a new version changes a default

@@ -2566,8 +2566,6 @@ static const struct
 	  "%" },
 	{ "network.coop_enemies_multiplier", "ENEMY SQUADS", "With Multiplier: how much larger each squad is.",
 	  "2|3|4|6|8|12|16|24|32", NULL, "X" },
-	{ "network.share_profile", "SHARE MY PROFILE", "Show your verified Delta name to Chupathingy players.", NULL, NULL,
-	  NULL },
 	{ "network.workshop_downloads_limit_mb", "WORKSHOP LIMIT", "With Always: bigger items ask first.",
 	  "256|512|1024|2048|4096|8192", NULL, " MB" },
 	{ "network.map_share", "MAP SHARING", "Hand your game's CE map to players who need it.", NULL, NULL, NULL },
