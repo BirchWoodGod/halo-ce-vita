@@ -77,6 +77,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_forge_ui.h"
 #include "h3_spec_rules.h"
 #include "h2_make_state.h"
+#include "../halo3/h3_damage_response.h"
 
 /* ---------- constants */
 
@@ -343,6 +344,8 @@ struct h3w_jpt
 	/* its multiplier on every armor class (h3w_armor_classes) */
 	boolean classes_read;
 	float classes[H2_MAXIMUM_ARMOR_CLASSES];
+	/* what it shows the player it hits: its damage response's classes (h3_damage_response.h) */
+	struct h3_damage_response response;
 };
 
 /* what a Halo 3 weapon keeps beside h2w_weapon's fields */
@@ -358,6 +361,8 @@ struct h3w_weapon
 	table's multipliers for the shield and the body (h3w_spartan_multipliers);
 	-1: none read */
 	float hit_spartan[2][2];
+	/* its melee's [0] and its lunge's [1] damage responses (h3_damage_response.h) */
+	struct h3_damage_response hit_response[2];
 	/* its barrels' projectiles' damage effects (the jpt!s): [0] the primary
 	barrel's, [1] the secondary's (the charged bolt's, the laser beam's) -
 	the impact's, the detonation's (the rocket's, grenade's, beam's
@@ -2215,12 +2220,26 @@ lunge (k 1) damage effect at damage_root: its multipliers on the Spartan, as
 its projectiles' effects have them (h3w_jpt_write). Without them the effect
 kept the stand-in's material response, which made every blow x1.4: a rocket
 launcher's 80 took 112, and a brute shot's 90 killed a full Spartan at once */
+/* the damage effect made at a weapon's slot (its tag's offset from the weapon's: h2w_slot_names) responds to a hit as the
+Halo 3 one it was made from (h3_damage_response.c) */
+H2_ALIGN static void h3w_response_note(struct h2w_weapon const *w, long slot, struct h3_damage_response const *response)
+{
+	char name[96];
+
+	if (slot < 0 || slot >= H2W_TAGS_PER_WEAPON || !response->read)
+		return;
+	snprintf(name, sizeof(name), "h2\\weapons\\%s%s", w->name, h2w_slot_names[slot]);
+	if (!h3_damage_response_add(name, response))
+		platform_log("h3 weapons: %s: no room for its damage response: the stand-in's flash stays", name);
+}
+
 H2_ALIGN static void h3_weapons_melee_modifiers_write(struct region *r, unsigned long damage_root, struct h2w_weapon const *w, int k)
 {
 	float const *spartan;
 
 	if (!w->h3)
 		return;
+	h3w_response_note(w, k ? H2W_TAG_LUNGE : H2W_TAG_MELEE, &w->h3->hit_response[k ? 1 : 0]);
 	spartan = w->h3->hit_spartan[k ? 1 : 0];
 	if (spartan[0] < 0.0f || spartan[1] < 0.0f)
 		return;
@@ -2251,6 +2270,7 @@ H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3
 	j->acceleration = d[3];
 	j->side_effect = h3_cache_read16(cache, t.address + 0x10);
 	snprintf(j->name, sizeof(j->name), "%s", tag_short_name(h3_cache_tag_name(cache, tag)));
+	h3_damage_response_read(cache, tag, &j->response);
 	h3w_spartan_multipliers(cache, j->category, h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)),
 		j->spartan);
 	{
@@ -2480,6 +2500,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		h3w_damage_read(cache, h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE), w->melee_hit, &w->hit_flags[0], category,
 			sizeof(category));
 		h3w_hit_spartan_read(cache, h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE), w->h3->hit_spartan[0]);
+		h3_damage_response_read(cache, h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE), &w->h3->hit_response[0]);
 		/* (h3pc7) an AI's only weapon of no melee of its own - the Hunter's
 		cannon - strikes with its holder's: the biped's unit melee damage
 		(bipd 0x1A8 in the MCC maps, the kit's 0x1D8: the Hunter's
@@ -2509,6 +2530,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 			{
 				h3w_damage_read(cache, jpt, w->melee_hit, &w->hit_flags[0], category, sizeof(category));
 				h3w_hit_spartan_read(cache, jpt, w->h3->hit_spartan[0]);
+				h3_damage_response_read(cache, jpt, &w->h3->hit_response[0]);
 				platform_log("h3 weapons: %s: its melee its holder's (%s): %s, %.0f..%.0f", w->h3->h3_name, biped,
 					h3_cache_tag_name(cache, jpt), w->melee_hit[1], w->melee_hit[2]);
 			}
@@ -2518,6 +2540,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 			h3w_damage_read(cache, h3_cache_reference(cache, address + H3W_WEAP_LUNGE_DAMAGE), w->lunge_hit, &w->hit_flags[1], category,
 				sizeof(category));
 			h3w_hit_spartan_read(cache, h3_cache_reference(cache, address + H3W_WEAP_LUNGE_DAMAGE), w->h3->hit_spartan[1]);
+			h3_damage_response_read(cache, h3_cache_reference(cache, address + H3W_WEAP_LUNGE_DAMAGE), &w->h3->hit_response[1]);
 			w->lunge_angle = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM);
 			w->lunge_range = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 4);
 		}
@@ -3273,6 +3296,8 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 					h3w_grenade_spartan[a][b][c] = -1.0f;
 	}
 	h2w.extra_grenades = 0;
+	/* (the damage responses read again for this level's map, none until it is open) */
+	h3_damage_response_clear(NULL);
 	if (!h3_weapons_on() || (!h3w_level.on && (!h2_cache_is_mcc(build->cache) || h2_level_is_main_menu(build->cache))))
 		return;
 	why[0] = 0;
@@ -3282,6 +3307,7 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 		platform_log("h3 weapons: not made: %s", why);
 		return;
 	}
+	h3_damage_response_clear(cache);
 	for (i = 0; i < H3W_KIND_COUNT && h2w.count < H2W_MAXIMUM_WEAPONS; i++)
 	{
 		struct h2w_weapon *w;
@@ -3484,7 +3510,10 @@ H2_ALIGN static void h3_weapons_damage_write(struct build *build, struct region 
 	if (h3->impact[which].valid)
 	{
 		if (h3w_damage_slot_make(r, instances, slot, stand_in >= 0 ? stand_in : effect_damage, &h3->impact[which]))
+		{
 			region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.impact_damage), 'jpt!', tag_id(slot));
+			h3w_response_note(w, slot - weapon_index, &h3->impact[which].response);
+		}
 	}
 	else
 		region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.impact_damage), 0, 0xFFFFFFFFUL);
@@ -3500,6 +3529,7 @@ H2_ALIGN static void h3_weapons_damage_write(struct build *build, struct region 
 		if (h3->detonation[which].valid && stand_in_effect >= 0 &&
 			h3w_damage_slot_make(r, instances, weapon_index + H2W_SLOT_DETONATION_DAMAGE, effect_damage, &h3->detonation[which]))
 		{
+			h3w_response_note(w, H2W_SLOT_DETONATION_DAMAGE, &h3->detonation[which].response);
 			if (!h2w_effect_damage_copy(r, instances, stand_in_effect, weapon_index + H2W_SLOT_DETONATION_EFFECT,
 				tag_id(weapon_index + H2W_SLOT_DETONATION_DAMAGE)))
 			{
@@ -3512,12 +3542,14 @@ H2_ALIGN static void h3_weapons_damage_write(struct build *build, struct region 
 			h3w_damage_slot_make(r, instances, weapon_index + H2W_SLOT_ATTACHED_DAMAGE, stand_in_attached >= 0 ? stand_in_attached : effect_damage,
 				&h3->attached[which]))
 		{
+			h3w_response_note(w, H2W_SLOT_ATTACHED_DAMAGE, &h3->attached[which].response);
 			region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.attached_detonation_damage), 'jpt!',
 				tag_id(weapon_index + H2W_SLOT_ATTACHED_DAMAGE));
 		}
 		if ((p->flags & (1UL << 3)) && h3->super_[which].valid && stand_in_super >= 0 &&
 			h3w_damage_slot_make(r, instances, weapon_index + H2W_SLOT_SUPER_DAMAGE, super_damage, &h3->super_[which]))
 		{
+			h3w_response_note(w, H2W_SLOT_SUPER_DAMAGE, &h3->super_[which].response);
 			if (!h2w_effect_damage_copy(r, instances, stand_in_super, weapon_index + H2W_SLOT_SUPER_EFFECT, tag_id(weapon_index + H2W_SLOT_SUPER_DAMAGE)))
 				platform_log("h3 weapons: %s: its stand-in's super detonation has no damage part: no super detonation area damage", w->name);
 			region_reference(r, projectile_root + offsetof(struct projectile_definition, projectile.super_detonation), 'effe',
@@ -3527,6 +3559,7 @@ H2_ALIGN static void h3_weapons_damage_write(struct build *build, struct region 
 			h3w_damage_slot_make(r, instances, weapon_index + H2W_SLOT_ATTACHED_SUPER_DAMAGE,
 				stand_in_attached >= 0 ? stand_in_attached : super_damage, &h3->attached_super[which]))
 		{
+			h3w_response_note(w, H2W_SLOT_ATTACHED_SUPER_DAMAGE, &h3->attached_super[which].response);
 			attached_super = (long)tag_id(weapon_index + H2W_SLOT_ATTACHED_SUPER_DAMAGE);
 			h2w_projectile_values_write(r, projectile_root, p, TRUE, attached_super);
 		}

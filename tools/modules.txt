@@ -596,6 +596,7 @@ port/linux/game/halo2/workshop_map_list.c                           modes/halo2 
 port/linux/game/halo3/h3_placement_rules.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
+port/linux/game/halo3/h3_damage_response.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
 port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
