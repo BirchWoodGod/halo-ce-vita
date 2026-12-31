@@ -7973,6 +7973,12 @@ static unsigned long encounters_keep(unsigned char *out, boolean restore, unsign
 	return at;
 }
 
+/* the cinematic playing at the last save (NONE: none) and where it stood, kept with the checkpoint */
+static struct
+{
+	long playing, started, thread, return_bsp;
+} h3cin_saved = { NONE, 0, NONE, NONE };
+
 /* (the engine has saved the game) the scripts' state kept with it */
 static void checkpoint_take(void)
 {
@@ -8025,6 +8031,10 @@ static void checkpoint_take(void)
 	}
 	giants_checkpoint(FALSE);
 	h3s_pinned_saved = h3s_pinned;
+	h3cin_saved.playing = h3cin.playing;
+	h3cin_saved.started = h3cin.started;
+	h3cin_saved.thread = h3cin.thread;
+	h3cin_saved.return_bsp = h3cin.return_bsp;
 	/* (the scripts' music, cues and class gains kept with it) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
 	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
@@ -8113,6 +8123,24 @@ static boolean checkpoint_restore(void)
 	devices_checkpoint(TRUE);
 	giants_checkpoint(TRUE);
 	h3s_pinned = h3s_pinned_saved;
+	/* (the cinematic as it was at the save: the save its skip test makes is taken while it plays. Skipped since - and a death
+	before the next save -, the scripts came back waiting for it with nothing playing: the scripts' camera on an empty view
+	until its length ran out, and no button ended it. HALO_H3_CHECKPOINT_CINEMATIC=0: left as it is now, as before) */
+	if (!(HALO_ENV_TICK("HALO_H3_CHECKPOINT_CINEMATIC") && !atoi(HALO_ENV_TICK("HALO_H3_CHECKPOINT_CINEMATIC"))))
+	{
+		if (h3cin_saved.playing != NONE && h3cin_saved.playing < h3cin.count)
+		{
+			h3cin.playing = h3cin_saved.playing;
+			h3cin.started = h3cin_saved.started;
+			h3cin.thread = h3cin_saved.thread;
+			h3cin.return_bsp = h3cin_saved.return_bsp;
+			h3cin.frame = h3s.clock - h3cin.started;
+			run_event("revert", "%s plays again from its frame %ld, as at the save", h3cin.list[h3cin.playing].name, h3cin.frame);
+		}
+		else
+			h3cin.playing = NONE;
+		h3cin.subtitle[0] = 0;
+	}
 	{
 		void h3_ai1_checkpoint(boolean restore);
 

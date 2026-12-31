@@ -810,6 +810,7 @@ void h3_phys_illegal_positions(void)
 		short index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
 		long root = player->unit_index;
 		struct object_datum *object;
+		real_point3d const *at;
 		boolean inside = FALSE;
 
 		if (index < 0 || index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
@@ -824,9 +825,28 @@ void h3_phys_illegal_positions(void)
 			root = object->object.parent_object_index;
 			object = object_get(root);
 		}
+		/* only a root in the map is tested, as unit_calculate_is_in_illegal_position does: active, connected to the
+		map, and with a cluster. A structure BSP switch takes every object's cluster away and gives it back only where
+		the new BSP has one (objects_dispose_from_old_structure_bsp, objects_initialize_for_new_structure_bsp), so a
+		player left where a cinematic's BSP is solid is not judged against it until his own BSP is back */
+		{
+			struct object_header_datum const *header = object_header_get(root);
+
+			if (!TEST_FLAG(header->flags, _object_header_active_bit) ||
+				!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || header->cluster_index == NONE)
+			{
+				if (ph_log() && ((tick + index) % 16 == 0 || ticks[index] != 0))
+					platform_log("h3 phys %ld: player %d not tested: not in the map (active %d, connected %d, cluster %d)", tick,
+						(int)index, TEST_FLAG(header->flags, _object_header_active_bit) != 0,
+						TEST_FLAG(object->object.flags, _object_connected_to_map_bit) != 0, (int)header->cluster_index);
+				ticks[index] = 0;
+				continue;
+			}
+		}
+		at = &object->object.bounding_sphere_center;
 		if ((tick + index) % 16 == 0 || ticks[index] != 0)
 		{
-			real_point3d center = object->object.bounding_sphere_center;
+			real_point3d center = *at;
 
 			if (collision_test_point(FLAG(_collision_test_structure_bit), &center, NONE))
 			{
@@ -836,14 +856,11 @@ void h3_phys_illegal_positions(void)
 		}
 		ticks[index] = inside ? (unsigned char)MIN(ticks[index] + 1, 254) : 0;
 		if (inside && ph_log())
-			platform_log("h3 phys %ld: player %d inside the level at %.3f %.3f %.3f (%d ticks)", tick, (int)index,
-				object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
-				object->object.bounding_sphere_center.z, (int)ticks[index]);
+			platform_log("h3 phys %ld: player %d inside the level at %.3f %.3f %.3f (%d ticks)", tick, (int)index, at->x, at->y, at->z,
+				(int)ticks[index]);
 		if (ticks[index] > 15)
 		{
-			platform_log("h3 phys %ld: player %d killed inside the level at %.3f %.3f %.3f", tick, (int)index,
-				object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
-				object->object.bounding_sphere_center.z);
+			platform_log("h3 phys %ld: player %d killed inside the level at %.3f %.3f %.3f", tick, (int)index, at->x, at->y, at->z);
 			ticks[index] = 0;
 			unit_kill(player->unit_index);
 		}
