@@ -38,6 +38,7 @@ port/linux/game/halo2/h2_caps.h 84568e408ac9cd13 1  # gap: Halo 2's PC tier is o
 port/linux/game/halo2/h2_lighting.c 056e409dfd9ac72c 1  # gap: Halo 2's lighting stays classic until the app's renderers are seen drawing the new one
 port/linux/game/halo2/h2_port.h 57160abce248bd8c 1  # gap: Halo 2's full-size textures and bump maps (the PC tier) are off: a phone's memory
 port/linux/game/halo2/h2_shadows.c 690e650d714437da 1  # gap: Halo 2's shadows are off until the app's renderers are seen drawing them
+port/linux/game/halo2/h2_stencil_shadows.c 4c5ada34fcbf5751 1  # gap: Halo 2's stencil shadows are computers only: a phone's fill rate (STENCIL SHADOWS says NOT SUPPORTED)
 port/linux/game/halo2/h3_memory.c 2b6aef42b125e00e 3  # platform
 port/linux/game/halo2_mode.c aa15516e4f509ebc 1  # same
 port/linux/game/lighting_config.c 056e409dfd9ac72c 3  # gap: light effects draw on the default renderer (bgfx), not on the OpenGL ES fallback

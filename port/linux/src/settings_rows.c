@@ -22,6 +22,7 @@ a preset of its own the same way (config_lighting_shown).
 #include "steam_client_bridge.h"
 #ifdef HALO_HALO2
 #include "halo2_files.h"
+#include "../game/halo2/h2_stencil_shadows.h"
 #endif
 #include "workshop_decisions.h"
 #include "port_config.h"
@@ -404,6 +405,13 @@ static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL 
 static const char *const touch_controls_choices[] = { "on", "off", "auto", NULL };
 static const char *const touch_controls_names[] = { "ON", "OFF", "AUTO", NULL };
 #endif
+#ifdef HALO_HALO2
+/* (halo2.shadows' stencil tier, a look to try: STENCIL SHADOWS. Off is the
+setting's default, Halo 2's own shadows; its other tiers are config.toml's
+alone, h2_shadows.h) */
+static const char *const stencil_shadows_choices[] = { "", "stencil", NULL };
+static const char *const stencil_shadows_names[] = { "OFF", "ON", NULL };
+#endif
 static const char *const show_hide_choices[] = { "true", "false", NULL };
 static const char *const show_hide_names[] = { "SHOW", "HIDE", NULL };
 
@@ -481,6 +489,11 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "KILL FEED", "display.kill_feed", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
+#ifdef HALO_HALO2
+	/* (NOT SUPPORTED where it can't draw: settings_row_unavailable) */
+	{ _in_display | _in_guide, "STENCIL SHADOWS", "halo2.shadows", _kind_choices, stencil_shadows_choices,
+	  stencil_shadows_names, 0, 0 },
+#endif
 #if !defined(HALO_CONSOLE) && !defined(HALO_GL_ES)
 	{ _in_display | _in_guide, "BRIGHTNESS", "display.gamma", _kind_choices, brightness_choices, brightness_names,
 	  0, 0 },
@@ -1280,7 +1293,7 @@ static const char *const display_lines[] =
 	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
 	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
-	"#LIGHTING", "display.lighting", "display.ray_tracing", "display.ray_tracing_quality",
+	"#LIGHTING", "display.lighting", "halo2.shadows", "display.ray_tracing", "display.ray_tracing_quality",
 	NULL
 };
 static const char *const sound_lines[] =
@@ -1455,9 +1468,21 @@ static int forced(const struct settings_row *row)
 		config_override_note(row->key) != NULL;
 }
 
+/* (STENCIL SHADOWS where the stencil tier can't draw: on OpenGL, or on
+Android, h2_stencil_shadows.h; NULL for any other row) */
+static const char *stencil_unsupported(const char *key)
+{
+#ifdef HALO_HALO2
+	return !strcmp(key, "halo2.shadows") ? h2_stencil_shadows_unsupported() : NULL;
+#else
+	(void)key;
+	return NULL;
+#endif
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
-	if (clips_unavailable(row->key) || forced(row))
+	if (clips_unavailable(row->key) || forced(row) || stencil_unsupported(row->key))
 		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
@@ -1575,7 +1600,7 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 	One a title holds shows the value it has: below) */
 	if (settings_row_unavailable(row) && !forced(row))
 	{
-		snprintf(text, (size_t)size, "UNAVAILABLE");
+		snprintf(text, (size_t)size, "%s", stencil_unsupported(row->key) ? "NOT SUPPORTED" : "UNAVAILABLE");
 		return;
 	}
 	row_current(row, value, sizeof(value));
@@ -1627,6 +1652,11 @@ const char *settings_row_note(const struct settings_row *row)
 
 	if (clips_unavailable(row->key))
 		return "CLIPS: NOT AVAILABLE";
+	if (stencil_unsupported(row->key))
+	{
+		snprintf(note, sizeof(note), "%s: %s", settings_row_label(row), stencil_unsupported(row->key));
+		return note;
+	}
 	/* (a title holds it: ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER) */
 	if (forced(row))
 	{
@@ -1898,6 +1928,8 @@ static const struct
 	  "A soft glow around lights and bright things." },
 	{ "display.glow_intensity",
 	  "How strong the glow is." },
+	{ "halo2.shadows",
+	  "Halo 2: hard shadows cast from the models' own shapes." },
 	{ "display.ray_tracing",
 	  "Ray-traced sun shadows of characters and vehicles, and AO." },
 	{ "display.ray_tracing_quality",

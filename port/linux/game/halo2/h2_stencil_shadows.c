@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
 int halo_ml_renderer_bgfx(void);
+const char *config_string(const char *name);
 void platform_log(const char *format, ...);
 
 /* ---------- constants */
@@ -588,6 +589,21 @@ static void h2_stencil_draw(uint32_t color)
 
 /* ---------- public code */
 
+const char *h2_stencil_shadows_unsupported(
+	void)
+{
+#if defined(__ANDROID__)
+	/* (computers only: a phone's fill rate isn't made for shadow volumes) */
+	return "COMPUTERS ONLY";
+#else
+	const char *renderer = config_string("display.renderer");
+
+	/* (every renderer but OpenGL is bgfx's: Metal, Vulkan, Direct3D 12,
+	bgfx's own OpenGL) */
+	return renderer && !strcmp(renderer, "gl") ? "NOT WITH OPENGL" : NULL;
+#endif
+}
+
 unsigned char h2_stencil_shadows_cast(long object_index, float const center[3], float radius, float const direction[3],
 	float const color[3])
 {
@@ -596,12 +612,7 @@ unsigned char h2_stencil_shadows_cast(long object_index, float const center[3], 
 
 	if (h2_shadows_active() != _h2_shadows_stencil)
 		return FALSE;
-#if defined(__ANDROID__)
-	/* (desktop only: a phone's fill rate isn't made for shadow volumes) */
-	if (TRUE)
-#else
-	if (!halo_ml_renderer_bgfx())
-#endif
+	if (h2_stencil_shadows_unsupported() || !halo_ml_renderer_bgfx())
 	{
 		if (!h2_stencil.other_renderer_said)
 		{

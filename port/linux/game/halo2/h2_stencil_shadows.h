@@ -62,4 +62,11 @@ drawn as before */
 unsigned char h2_stencil_shadows_cast(long object_index, float const center[3], float radius, float const direction[3],
 	float const color[3]);
 
+/* why the stencil tier can't draw here, in the menus' words, or NULL where
+it can: Settings' STENCIL SHADOWS says NOT SUPPORTED with it
+(settings_rows.c). Read from display.renderer as it is set, so a change
+of renderer shows at once though it draws from the next start; a bgfx
+that didn't start draws the tier as "full" (the log says so once) */
+const char *h2_stencil_shadows_unsupported(void);
+
 #endif
