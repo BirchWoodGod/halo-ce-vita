@@ -39,8 +39,9 @@ enum
 	settings', its own version's and the keys of the modules it is made from, so a change to one maker is a new
 	version of that module alone and of the modules made from it - a level made before is taken but for those.
 	Raise the version of the module whose maker changed what it makes: */
-	H3_LEVEL_BSP_VERSION = 2,       /* the BSP's bytes (bsp_write: collision, navigation, surfaces, clusters; 2: the
-	make's 36 and 37, the surfaces' order and the bots' navigation) */
+	H3_LEVEL_BSP_VERSION = 1,       /* the BSP's bytes (bsp_write: collision, navigation, surfaces, clusters). Kept at 1
+	through the make's 36 and 37 (the surfaces' order, the bots' navigation): a raise makes the Vita's picker ask for every
+	level sent before it to be sent again (port/vita/setup/setup_games.c) */
 	H3_LEVEL_BITMAPS_VERSION = 1,   /* the bitmaps' maker: the pixel pack's plain bitmaps, the read's made ones */
 	H3_LEVEL_LIGHT_VERSION = 1,     /* the light: the bake, the exposure, the lit blends, the lightmaps */
 	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
