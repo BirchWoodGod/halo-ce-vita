@@ -164,8 +164,10 @@ static char const *front_end_setting(void)
 	char const *value = config_string("halo3.front_end");
 
 #if defined(HALO_VITA)
-	/* (the Vita: the basic front end unless [halo3] front_end asks for this one - it draws through the overlay, which
-	is not proven on the Vita yet) */
+	/* (the Vita: the basic front end unless HALO_H3_FRONT_END asks for this one - it draws through the overlay, which
+	is not proven on the Vita yet. The Vita's settings have no [halo3] front_end: the environment, env.txt, is read) */
+	if (!value || !value[0])
+		value = getenv("HALO_H3_FRONT_END");
 	return value && value[0] && strcmp(value, "auto") ? value : "basic";
 #else
 	return value && value[0] ? value : "auto";
